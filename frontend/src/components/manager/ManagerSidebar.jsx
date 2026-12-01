@@ -116,21 +116,9 @@ export default function ManagerSidebar({
 
   const handleConfirmLogout = () => {
     setShowLogoutConfirm(false);
-
     if (typeof onLogout === "function") {
       onLogout();
-      return;
     }
-
-    [
-      "token",
-      "authToken",
-      "accessToken",
-      "user",
-      "userRole",
-    ].forEach((key) => localStorage.removeItem(key));
-
-    window.location.href = "/login";
   };
 
   return (

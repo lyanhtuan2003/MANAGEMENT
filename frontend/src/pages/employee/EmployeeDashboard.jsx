@@ -135,20 +135,7 @@ export default function EmployeeDashboard({
   const handleLogout = useCallback(() => {
     if (typeof onLogout === "function") {
       onLogout();
-      return;
     }
-
-    [
-      "token",
-      "authToken",
-      "accessToken",
-      "user",
-      "userRole",
-    ].forEach((key) => {
-      localStorage.removeItem(key);
-    });
-
-    window.location.href = "/login";
   }, [onLogout]);
 
   // ========================================

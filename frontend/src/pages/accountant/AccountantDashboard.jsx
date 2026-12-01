@@ -108,22 +108,7 @@ export default function AccountantDashboard({ onLogout }) {
 
     if (typeof onLogout === "function") {
       onLogout();
-      return;
     }
-
-    [
-      "token",
-      "authToken",
-      "accessToken",
-      "user",
-      "currentUser",
-      "authUser",
-      "userRole",
-    ].forEach((key) => {
-      localStorage.removeItem(key);
-    });
-
-    window.location.href = "/login";
   }, [onLogout]);
 
   // ========================================
