@@ -163,7 +163,7 @@ export default function ChangePassword({
       if (typeof onSuccess === "function") {
         window.setTimeout(() => {
           onSuccess(updatedUser);
-        }, 700);
+        }, 1500);
       }
     } catch (err) {
       setError(err.message || "Đã xảy ra lỗi.");

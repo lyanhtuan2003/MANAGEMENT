@@ -655,23 +655,28 @@ export default function ManagerDashboard({ onLogout }) {
   // ========================================
 
 
-const handleLogout = useCallback(() => {
-  // Xóa thông tin đăng nhập
-  [
-    "token",
-    "authToken",
-    "accessToken",
-    "user",
-    "currentUser",
-    "authUser",
-    "userRole",
-  ].forEach((key) => {
-    localStorage.removeItem(key);
-  });
+  const handleLogout = useCallback(() => {
+    // Xóa thông tin đăng nhập
+    [
+      "token",
+      "authToken",
+      "accessToken",
+      "user",
+      "currentUser",
+      "authUser",
+      "userRole",
+      "lis_admin_token",
+      "lis_admin_user",
+    ].forEach((key) => {
+      localStorage.removeItem(key);
+    });
 
-  // Chuyển về trang đăng nhập
-  window.location.replace("/login");
-}, []);
+    // Gọi hàm đăng xuất từ App.jsx
+    // Không chuyển URL, tránh lỗi 404 trên Vercel
+    if (typeof onLogout === "function") {
+      onLogout();
+    }
+  }, [onLogout]);
 
 
   // ========================================
@@ -1024,9 +1029,9 @@ const handleLogout = useCallback(() => {
         return (
           <ChangePassword
             user={user}
-            onSuccess={(updatedUser) => {
-              setUser(updatedUser);
-              setActiveTab("overview");
+            onSuccess={() => {
+              // Đổi mật khẩu thành công thì đăng xuất
+              handleLogout();
             }}
             onLogout={handleLogout}
           />
