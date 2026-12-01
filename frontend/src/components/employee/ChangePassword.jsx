@@ -14,9 +14,22 @@ import {
 
 import "./ChangePassword.css";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const RAW_API_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:5000";
 
-// Đặt PasswordField bên ngoài ChangePassword để tránh mất focus khi nhập
+const API_URL = `${RAW_API_URL
+  .replace(/\/+$/, "")
+  .replace(/\/api$/i, "")}/api`;
+
+function getToken() {
+  return (
+    localStorage.getItem("token") ||
+    localStorage.getItem("authToken") ||
+    localStorage.getItem("accessToken") ||
+    localStorage.getItem("lis_admin_token")
+  );
+}
+
 function PasswordField({
   label,
   value,
@@ -73,11 +86,6 @@ export default function ChangePassword({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const token =
-    localStorage.getItem("token") ||
-    localStorage.getItem("authToken") ||
-    localStorage.getItem("accessToken");
-
   const handleSubmit = async (event) => {
     event.preventDefault();
 
@@ -104,6 +112,8 @@ export default function ChangePassword({
       return;
     }
 
+    const token = getToken();
+
     if (!token) {
       setError("Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.");
       return;
@@ -113,7 +123,7 @@ export default function ChangePassword({
       setLoading(true);
 
       const response = await fetch(
-        `${API_URL}/api/auth/change-password`,
+        `${API_URL}/auth/change-password`,
         {
           method: "POST",
           headers: {
@@ -130,20 +140,17 @@ export default function ChangePassword({
 
       const data = await response.json().catch(() => ({}));
 
-      if (!response.ok) {
-        throw new Error(data.message || "Không thể đổi mật khẩu.");
+      if (!response.ok || data.success === false) {
+        throw new Error(
+          data.message || "Không thể đổi mật khẩu."
+        );
       }
 
-      const updatedUser = data.user
-        ? {
-            ...user,
-            ...data.user,
-            mustChangePassword: false,
-          }
-        : {
-            ...user,
-            mustChangePassword: false,
-          };
+      const updatedUser = {
+        ...user,
+        ...(data.user || {}),
+        mustChangePassword: false,
+      };
 
       localStorage.setItem("user", JSON.stringify(updatedUser));
 
@@ -153,7 +160,7 @@ export default function ChangePassword({
       setNewPassword("");
       setConfirmPassword("");
 
-      if (onSuccess) {
+      if (typeof onSuccess === "function") {
         window.setTimeout(() => {
           onSuccess(updatedUser);
         }, 700);
@@ -168,7 +175,6 @@ export default function ChangePassword({
   return (
     <div className="change-password-page">
       <div className="change-password-card">
-
         <div className="change-password-brand">
           <div className="change-password-logo">
             <LockKeyhole size={28} />
@@ -200,12 +206,12 @@ export default function ChangePassword({
         {user && (
           <div className="change-password-user">
             <div className="change-password-avatar">
-              {user.name?.charAt(0)?.toUpperCase() || "N"}
+              {user.name?.charAt(0)?.toUpperCase() || "A"}
             </div>
 
             <div>
-              <strong>{user.name}</strong>
-              <span>{user.employeeCode || user.email}</span>
+              <strong>{user.name || "Quản trị viên"}</strong>
+              <span>{user.employeeCode || user.email || ""}</span>
             </div>
           </div>
         )}

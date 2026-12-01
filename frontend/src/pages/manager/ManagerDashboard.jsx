@@ -23,7 +23,7 @@ import ManagerCompanyFinance from "../../components/manager/ManagerCompanyFinanc
 import ManagerAttendance from "../../components/manager/ManagerAttendance";
 import ManagerPayroll from "../../components/manager/ManagerPayroll";
 import MyPayroll from "../../components/manager/MyPayroll";
-
+import ChangePassword from "../../components/employee/ChangePassword";
 import "./manager.css";
 
 // ========================================
@@ -131,6 +131,7 @@ const normalizeTab = (tab) => {
     "rewards",
     "finance",
     "my-payroll",
+    "change-password",
   ];
 
   return allowedTabs.includes(tab) ? tab : "overview";
@@ -243,7 +244,7 @@ export default function ManagerDashboard({ onLogout }) {
   const [activeTab, setActiveTab] = useState("overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const [user] = useState(getStoredUser);
+  const [user, setUser] = useState(getStoredUser);
 
   // DỮ LIỆU HỆ THỐNG
   const [employees, setEmployees] = useState([]);
@@ -687,6 +688,7 @@ const handleLogout = useCallback(() => {
     rewards: "Thưởng và phạt",
     finance: "Quản lý thu chi",
     "my-payroll": "Bảng lương của tôi",
+    "change-password": "Đổi mật khẩu",
   };
 
   // ========================================
@@ -1018,7 +1020,17 @@ const handleLogout = useCallback(() => {
 
       case "finance":
         return <ManagerCompanyFinance />;
-
+      case "change-password":
+        return (
+          <ChangePassword
+            user={user}
+            onSuccess={(updatedUser) => {
+              setUser(updatedUser);
+              setActiveTab("overview");
+            }}
+            onLogout={handleLogout}
+          />
+        );
       default:
         return renderOverview();
     }

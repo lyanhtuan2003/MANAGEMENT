@@ -15,6 +15,7 @@ import {
   ArrowLeftRight,
   UserRound,
   ShieldAlert,
+  KeyRound,
 } from "lucide-react";
 
 // ========================================
@@ -357,6 +358,16 @@ export default function ManagerSidebar({
               <span>Bảng lương của tôi</span>
             </button>
           )}
+          <button
+            type="button"
+            className={`manager-nav-item ${
+              activeTab === "change-password" ? "active" : ""
+            }`}
+            onClick={() => handleNavigate("change-password")}
+          >
+            <KeyRound size={19} />
+            <span>Đổi mật khẩu</span>
+          </button>
         </nav>
 
         {/* TÀI KHOẢN */}
