@@ -161,9 +161,12 @@ const formatDisplayDate = (value) => {
 
 };
 
-const getAccountRole = (item) =>
-
-  item?.role === "accountant" ? "accountant" : "employee";
+const getAccountRole = (item) => {
+  const role = String(item?.role || "").trim().toLowerCase();
+  return ["employee", "accountant"].includes(role)
+    ? role
+    : "employee";
+};
 
 
 
@@ -405,47 +408,25 @@ export default function ManagerEmployees() {
 
       ]);
 
-
-
       const employeeList = (
-
         employeeData.employees ||
-
         employeeData.data?.employees ||
-
         []
-
       ).map((item) => ({
-
         ...item,
-
-        role: "employee",
-
+        role: item.role || "employee",
       }));
-
-
 
       const accountantList = (
-
         accountantData.accountants ||
-
         accountantData.data?.accountants ||
-
         []
-
       ).map((item) => ({
-
         ...item,
-
-        role: "accountant",
-
+        role: item.role || "accountant",
         position: item.position || "Kế toán",
-
         department: item.department || "Kế toán",
-
       }));
-
-
 
       setEmployees([...employeeList, ...accountantList]);
 
@@ -715,116 +696,95 @@ const goToPage = (page) => {
 
   // ========================================
 
+    const saveEmployee = async (e) => {
+      e.preventDefault();
 
+      try {
+        setSaving(true);
+        setError("");
 
-  const saveEmployee = async (e) => {
+        const isEditing = Boolean(editing);
+        const currentRole = isEditing
+          ? getAccountRole(editing)
+          : form.role;
+        const targetRole = form.role;
+        const id = getId(editing);
 
-    e.preventDefault();
+        if (!["employee", "accountant"].includes(targetRole)) {
+          throw new Error("Vai trò tài khoản không hợp lệ.");
+        }
 
+        if (isEditing && !id) {
+          throw new Error("Không xác định được ID tài khoản.");
+        }
 
+        const endpoint =
+          currentRole === "accountant"
+            ? isEditing
+              ? `/accountants/${id}`
+              : "/accountants"
+            : isEditing
+              ? `/employees/${id}`
+              : "/employees";
 
-    try {
+        const payload = {
+          name: form.name.trim(),
+          email: form.email.trim(),
+          phone: form.phone.trim(),
+          position: form.position.trim(),
+          department: form.department,
+          salary: Number(form.salary || 0),
+          status: form.status,
+          role: targetRole,
+        };
 
-      setSaving(true);
+        const data = await apiRequest(endpoint, {
+          method: isEditing ? "PUT" : "POST",
+          body: JSON.stringify(payload),
+        });
 
-      setError("");
+        if (!data.success) {
+          throw new Error(data.message || "Không thể cập nhật tài khoản.");
+        }
 
+        // Tải lại danh sách và kiểm tra kết quả.
+        const refreshed = await fetchEmployees(false);
 
+        if (!refreshed) {
+          showToast(
+            "error",
+            "Đã lưu tài khoản nhưng không thể tải lại danh sách. Vui lòng nhấn làm mới."
+          );
+        } else {
+          showToast(
+            "success",
+            isEditing && currentRole !== targetRole
+              ? `Đã chuyển tài khoản thành ${
+                  targetRole === "accountant" ? "Kế toán" : "Nhân viên"
+                } thành công!`
+              : isEditing
+                ? "Cập nhật thông tin thành công!"
+                : `Tạo tài khoản ${
+                    targetRole === "accountant" ? "kế toán" : "nhân viên"
+                  } thành công!`
+          );
+        }
 
-      const isEditing = Boolean(editing);
+        setShowForm(false);
+        setEditing(null);
+        setForm({ ...emptyForm });
 
-      const role = isEditing ? getAccountRole(editing) : form.role;
-
-      const id = getId(editing);
-
-
-
-      let endpoint;
-
-      let method;
-
-      let payload;
-
-
-
-      if (role === "accountant") {
-        endpoint = isEditing ? `/accountants/${id}` : "/accountants";
-        method = isEditing ? "PUT" : "POST";
-      } else {
-        endpoint = isEditing ? `/employees/${id}` : "/employees";
-        method = isEditing ? "PUT" : "POST";
+        if (!isEditing && data.credentials) {
+          setCredentials(data.credentials);
+          setCopied(false);
+          setShowCredentials(true);
+        }
+      } catch (err) {
+        showToast("error", err.message);
+      } finally {
+        setSaving(false);
       }
-
-      // Dùng chung các trường hồ sơ cho cả nhân viên và kế toán.
-      payload = {
-        name: form.name.trim(),
-        email: form.email.trim(),
-        phone: form.phone.trim(),
-        position: form.position.trim(),
-        department: form.department,
-        salary: Number(form.salary || 0),
-        status: form.status,
-      };
-
-      const data = await apiRequest(endpoint, {
-
-        method,
-
-        body: JSON.stringify(payload),
-
-      });
-
-
-
-      await fetchEmployees(false);
-
-
-
-      setShowForm(false);
-
-      setEditing(null);
-
-      setForm({ ...emptyForm });
-
-
-
-      if (!isEditing && data.credentials) {
-
-        setCredentials(data.credentials);
-
-        setCopied(false);
-
-        setShowCredentials(true);
-
-      } else {
-
-        showToast(
-
-          "success",
-
-          isEditing
-
-            ? "Cập nhật thông tin thành công!"
-
-            : `Tạo tài khoản ${role === "accountant" ? "kế toán" : "nhân viên"} thành công!`
-
-        );
-
-      }
-
-    } catch (err) {
-
-      showToast("error", err.message);
-
-    } finally {
-
-      setSaving(false);
-
-    }
-
-  };
-
-
+    };
 
   // ========================================
 
@@ -881,13 +841,9 @@ const goToPage = (page) => {
       }
 
 
-
       setSelectedEmployee({
-
         ...detail,
-
-        role,
-
+        role: detail.role || role,
       });
 
 
@@ -1586,7 +1542,7 @@ const saveSalarySettings = async (e) => {
 
               <tr>
 
-                <td colSpan="8" className="me-empty">
+                <td colSpan="9" className="me-empty">
 
                   <LoaderCircle
 
@@ -1894,7 +1850,7 @@ const saveSalarySettings = async (e) => {
 
               <tr>
 
-                <td colSpan="8" className="me-empty">
+                <td colSpan="9" className="me-empty">
 
                   <Users size={34} />
 
@@ -2124,31 +2080,19 @@ const saveSalarySettings = async (e) => {
 
             <div className="me-form-grid">
 
-              {!editing && (
+              <label>
+                Vai trò tài khoản *
 
-                <label>
-
-                  Loại tài khoản *
-
-                  <select
-
-                    name="role"
-
-                    value={form.role}
-
-                    onChange={handleChange}
-
-                  >
-
-                    <option value="employee">Nhân viên</option>
-
-                    <option value="accountant">Kế toán</option>
-
-                  </select>
-
-                </label>
-
-              )}
+                <select
+                  name="role"
+                  value={form.role}
+                  onChange={handleChange}
+                  required
+                >
+                  <option value="employee">Nhân viên</option>
+                  <option value="accountant">Kế toán</option>
+                </select>
+              </label>
 
 
 

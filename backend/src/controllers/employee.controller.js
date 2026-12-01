@@ -344,6 +344,16 @@ const updateAccount = async (req, res, role) => {
       status,
     } = req.body;
 
+    const targetRole = req.body.role ?? role;
+
+    // Chỉ cho phép chuyển đổi giữa nhân viên và kế toán.
+    if (!["employee", "accountant"].includes(targetRole)) {
+      return res.status(400).json({
+        success: false,
+        message: "Vai trò tài khoản không hợp lệ.",
+      });
+    }
+
     if (name !== undefined) {
       if (typeof name !== "string" || !name.trim()) {
         return res.status(400).json({
@@ -417,18 +427,21 @@ const updateAccount = async (req, res, role) => {
       }
     }
 
-    // Bổ sung mã cho tài khoản cũ chưa có mã
-    if (!account.employeeCode) {
-      account.employeeCode =
-        await User.generateEmployeeCode();
-    }
+   // Cập nhật vai trò tài khoản
+      account.role = targetRole;
 
-    await account.save();
+      // Bổ sung mã nhân viên cho tài khoản cũ chưa có mã
+      if (!account.employeeCode) {
+        account.employeeCode =
+          await User.generateEmployeeCode();
+      }
 
-    const response =
-      role === "accountant"
-        ? accountantResponse(account)
-        : employeeResponse(account);
+      await account.save();
+
+      const response =
+        targetRole === "accountant"
+          ? accountantResponse(account)
+          : employeeResponse(account);
 
     return res.status(200).json({
       success: true,
