@@ -50,6 +50,38 @@ const attachmentSchema = new mongoose.Schema(
   { _id: true }
 );
 
+const taskProgressHistorySchema = new mongoose.Schema(
+  {
+    updatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
+    progress: {
+      type: Number,
+      min: 0,
+      max: 100,
+      required: true,
+    },
+    status: {
+      type: String,
+      enum: ["todo", "doing", "done"],
+      required: true,
+    },
+    employeeNote: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 3000,
+    },
+    updatedAt: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  { _id: true }
+);
+
 
 const projectTaskSchema = new mongoose.Schema(
   {
@@ -104,6 +136,10 @@ const projectTaskSchema = new mongoose.Schema(
       type: [attachmentSchema],
       default: [],
     },
+    progressHistory: {
+      type: [taskProgressHistorySchema],
+      default: [],
+    },
   },
   { timestamps: true }
 );
@@ -151,6 +187,10 @@ const projectSchema = new mongoose.Schema(
       type: String,
       enum: ["planning", "active", "completed", "paused"],
       default: "planning",
+    },
+    overdueNotificationsEnabled: {
+      type: Boolean,
+      default: false,
     },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,

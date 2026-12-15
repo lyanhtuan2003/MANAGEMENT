@@ -82,6 +82,7 @@ export default function ManagerProjects() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deletingProject, setDeletingProject] = useState(false);
+  const [togglingNotification, setTogglingNotification] = useState(null);
 
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -343,8 +344,8 @@ export default function ManagerProjects() {
 
       members: previous.members.includes(memberId)
         ? previous.members.filter(
-            (item) => item !== memberId
-          )
+          (item) => item !== memberId
+        )
         : [...previous.members, memberId],
     }));
   };
@@ -386,16 +387,16 @@ export default function ManagerProjects() {
 
       const data = editingId
         ? await apiRequest(
-            `/projects/manager/${editingId}`,
-            {
-              method: "PUT",
-              body: JSON.stringify(payload),
-            }
-          )
-        : await apiRequest("/projects/manager", {
-            method: "POST",
+          `/projects/manager/${editingId}`,
+          {
+            method: "PUT",
             body: JSON.stringify(payload),
-          });
+          }
+        )
+        : await apiRequest("/projects/manager", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
 
       setShowModal(false);
       setForm({ ...initialForm });
@@ -461,6 +462,53 @@ export default function ManagerProjects() {
     }
   };
 
+  // ========================================
+  // BẬT / TẮT THÔNG BÁO QUÁ HẠN DỰ ÁN
+  // ========================================
+
+  const toggleOverdueNotifications = async (project) => {
+    if (!project?._id || togglingNotification) return;
+
+    const nextValue = !project.overdueNotificationsEnabled;
+
+    try {
+      setTogglingNotification(project._id);
+      setError("");
+      setMessage("");
+
+      const data = await apiRequest(
+        `/projects/manager/${project._id}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            overdueNotificationsEnabled: nextValue,
+          }),
+        }
+      );
+
+      setProjects((previous) =>
+        previous.map((item) =>
+          item._id === project._id
+            ? {
+              ...item,
+              overdueNotificationsEnabled:
+                data.project?.overdueNotificationsEnabled ?? nextValue,
+            }
+            : item
+        )
+      );
+
+      setMessage(
+        nextValue
+          ? `Đã bật nhắc nhở quá hạn cho dự án "${project.name}".`
+          : `Đã tắt nhắc nhở quá hạn cho dự án "${project.name}".`
+      );
+    } catch (err) {
+      setError(err.message || "Không thể thay đổi cài đặt thông báo.");
+    } finally {
+      setTogglingNotification(null);
+    }
+  };
   // ========================================
   // GIAO DIỆN
   // ========================================
@@ -1352,9 +1400,8 @@ export default function ManagerProjects() {
                   </div>
 
                   <span
-                    className={`mp-status ${
-                      project.status || "planning"
-                    }`}
+                    className={`mp-status ${project.status || "planning"
+                      }`}
                   >
                     {statusLabels[project.status] ||
                       project.status ||
@@ -1403,6 +1450,29 @@ export default function ManagerProjects() {
 
                 {/* THAO TÁC */}
                 <div className="mp-actions">
+                  <button
+                    className="mp-icon-btn"
+                    type="button"
+                    onClick={() => toggleOverdueNotifications(project)}
+                    disabled={togglingNotification === project._id}
+                    style={{
+                      color: project.overdueNotificationsEnabled
+                        ? "#16845b"
+                        : "#64748b",
+                      borderColor: project.overdueNotificationsEnabled
+                        ? "#bbf7d0"
+                        : "#e2e8f0",
+                      background: project.overdueNotificationsEnabled
+                        ? "#f0fdf4"
+                        : "#fff",
+                    }}
+                  >
+                    {togglingNotification === project._id
+                      ? "Đang cập nhật..."
+                      : project.overdueNotificationsEnabled
+                        ? "Đang bật nhắc nhở"
+                        : "Đã tắt nhắc nhở"}
+                  </button>
                   <button
                     className="mp-icon-btn"
                     type="button"
@@ -1660,8 +1730,8 @@ export default function ManagerProjects() {
                 {saving
                   ? "Đang lưu..."
                   : editingId
-                  ? "Lưu thay đổi"
-                  : "Tạo dự án"}
+                    ? "Lưu thay đổi"
+                    : "Tạo dự án"}
               </button>
             </div>
           </form>
@@ -1741,28 +1811,28 @@ export default function ManagerProjects() {
           </div>
         </div>
       )}{selectedProjectId && (
-  <div
-    className="ptm-overlay"
-    style={{ zIndex: 1050 }}
-  >
-    <div
-      style={{
-        width: "100%",
-        maxWidth: 1100,
-        maxHeight: "94vh",
-        overflowY: "auto",
-        background: "#f8fafc",
-        borderRadius: 14,
-        padding: 20,
-      }}
-    >
-      <ProjectTaskManager
-        projectId={selectedProjectId}
-        onClose={() => setSelectedProjectId(null)}
-      />
-    </div>
-  </div>
-)}
+        <div
+          className="ptm-overlay"
+          style={{ zIndex: 1050 }}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: 1100,
+              maxHeight: "94vh",
+              overflowY: "auto",
+              background: "#f8fafc",
+              borderRadius: 14,
+              padding: 20,
+            }}
+          >
+            <ProjectTaskManager
+              projectId={selectedProjectId}
+              onClose={() => setSelectedProjectId(null)}
+            />
+          </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -145,7 +145,11 @@ const populateProject = (query) =>
       "members",
       "name employeeCode department position role status isActive"
     )
-    .populate("createdBy", "name employeeCode");
+    .populate("createdBy", "name employeeCode")
+    .populate(
+      "tasks.progressHistory.updatedBy",
+      "name employeeCode"
+    );
 
 const calculateProjectProgress = (tasks = []) => {
   if (!tasks.length) return 0;
@@ -333,24 +337,24 @@ export const createProject = async (req, res) => {
       tasks: [],
     });
 
-      // Gửi thông báo cho các thành viên được giao dự án
-      try {
-        await Notification.insertMany(
-          validMembers.map((member) => ({
-            recipient: member._id,
-            type: "project_assigned",
-            title: "Bạn được phân công vào dự án mới",
-            message: `Bạn đã được quản lý phân công tham gia dự án "${project.name}".`,
-            project: project._id,
-            isRead: false,
-          }))
-        );
-      } catch (notificationError) {
-        console.error(
-          "Lỗi gửi thông báo giao dự án:",
-          notificationError
-        );
-      }
+    // Gửi thông báo cho các thành viên được giao dự án
+    try {
+      await Notification.insertMany(
+        validMembers.map((member) => ({
+          recipient: member._id,
+          type: "project_assigned",
+          title: "Bạn được phân công vào dự án mới",
+          message: `Bạn đã được quản lý phân công tham gia dự án "${project.name}".`,
+          project: project._id,
+          isRead: false,
+        }))
+      );
+    } catch (notificationError) {
+      console.error(
+        "Lỗi gửi thông báo giao dự án:",
+        notificationError
+      );
+    }
 
     const populated = await populateProject(
       Project.findById(project._id)
@@ -405,6 +409,7 @@ export const updateProject = async (req, res) => {
       endDate,
       status,
       progress,
+      overdueNotificationsEnabled,
     } = req.body;
 
     if (name !== undefined) {
@@ -529,6 +534,18 @@ export const updateProject = async (req, res) => {
         100,
         Math.max(0, Number(progress) || 0)
       );
+    }
+    
+    if (overdueNotificationsEnabled !== undefined) {
+      if (typeof overdueNotificationsEnabled !== "boolean") {
+        return res.status(400).json({
+          success: false,
+          message: "Trạng thái thông báo không hợp lệ.",
+        });
+      }
+
+      project.overdueNotificationsEnabled =
+        overdueNotificationsEnabled;
     }
 
     await project.save();
@@ -1042,10 +1059,10 @@ export const updateProjectTask = async (req, res) => {
     }
 
     if (req.files?.length) {
-  const newAttachments = await uploadProjectAttachments(req.files);
+      const newAttachments = await uploadProjectAttachments(req.files);
 
-  task.attachments.push(...newAttachments);
-}
+      task.attachments.push(...newAttachments);
+    }
 
     syncProjectProgress(project);
     await project.save();
@@ -1073,7 +1090,6 @@ export const updateProjectTask = async (req, res) => {
 // NHÂN VIÊN / KẾ TOÁN: CẬP NHẬT TIẾN ĐỘ
 // PATCH /api/projects/me/:id/tasks/:taskId
 // ======================================
-
 
 export const updateMyTaskProgress = async (req, res) => {
   try {
@@ -1106,6 +1122,13 @@ export const updateMyTaskProgress = async (req, res) => {
       });
     }
 
+    if (project.status === "completed") {
+      return res.status(403).json({
+        success: false,
+        message: "Dự án đã hoàn thành, không thể cập nhật nhiệm vụ.",
+      });
+    }
+
     const task = getTaskById(project, taskId);
 
     if (!task) {
@@ -1115,28 +1138,27 @@ export const updateMyTaskProgress = async (req, res) => {
       });
     }
 
-    // Kiểm tra người được giao nhiệm vụ
-    const assigneeId = String(
-      task.assignee?._id || task.assignee || ""
-    );
-
-    if (assigneeId !== String(userId)) {
+    if (String(task.assignee) !== String(userId)) {
       return res.status(403).json({
         success: false,
         message: "Bạn không có quyền cập nhật công việc này.",
       });
     }
 
-    // Chỉ chấp nhận hai trường được phép cập nhật
-    const allowedFields = ["progress", "employeeNote"];
+    const allowedFields = [
+      "progress",
+      "employeeNote",
+      "status",
+    ];
+
     const invalidFields = Object.keys(req.body).filter(
       (field) => !allowedFields.includes(field)
     );
 
-    if (invalidFields.length > 0) {
+    if (invalidFields.length) {
       return res.status(400).json({
         success: false,
-        message: "Bạn chỉ được cập nhật tiến độ và ghi chú.",
+        message: "Dữ liệu cập nhật không hợp lệ.",
       });
     }
 
@@ -1154,24 +1176,105 @@ export const updateMyTaskProgress = async (req, res) => {
       });
     }
 
+    const allowedStatuses = ["todo", "doing", "done"];
+
+    let status = req.body.status;
+
+    if (status === undefined) {
+      status =
+        progress === 100
+          ? "done"
+          : progress > 0
+            ? "doing"
+            : "todo";
+    }
+
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Trạng thái nhiệm vụ không hợp lệ.",
+      });
+    }
+
+    if (status === "done" && progress !== 100) {
+      return res.status(400).json({
+        success: false,
+        message: "Nhiệm vụ hoàn thành phải đạt tiến độ 100%.",
+      });
+    }
+
+
+    if (status === "done" && progress !== 100) {
+      return res.status(400).json({
+        success: false,
+        message: "Nhiệm vụ hoàn thành phải đạt tiến độ 100%.",
+      });
+    }
+
+    if (status === "doing" && (progress <= 0 || progress >= 100)) {
+      return res.status(400).json({
+        success: false,
+        message: "Nhiệm vụ đang thực hiện phải có tiến độ từ 1% đến 99%.",
+      });
+    }
+
+    if (status === "todo" && progress !== 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Nhiệm vụ chưa bắt đầu phải có tiến độ 0%.",
+      });
+    }
+
+
+    const employeeNote =
+      req.body.employeeNote !== undefined
+        ? String(req.body.employeeNote).trim()
+        : task.employeeNote;
+
     task.progress = progress;
+    task.status = status;
+    task.employeeNote = employeeNote;
 
-    if (req.body.employeeNote !== undefined) {
-      task.employeeNote = String(req.body.employeeNote).trim();
-    }
+    // Lưu lịch sử cập nhật
+    task.progressHistory.push({
+      updatedBy: userId,
+      progress,
+      status,
+      employeeNote,
+      updatedAt: new Date(),
+    });
 
-    if (progress === 100) {
-      task.status = "done";
-    } else if (progress > 0) {
-      task.status = "doing";
-    } else {
-      task.status = "todo";
-    }
-
-    // Đồng bộ tiến độ tổng thể dự án
+    // Đồng bộ tiến độ dự án
     syncProjectProgress(project);
 
     await project.save();
+
+    // Lấy thông tin người cập nhật
+    const employee = await User.findById(userId)
+      .select("name employeeCode");
+
+    // Gửi thông báo cho người giao nhiệm vụ
+    if (
+      task.assignedBy &&
+      String(task.assignedBy) !== String(userId)
+    ) {
+      try {
+        await Notification.create({
+          recipient: task.assignedBy,
+          type: "project_progress_updated",
+          title: "Nhân viên vừa cập nhật tiến độ",
+          message: `${employee?.name || "Nhân viên"} đã cập nhật nhiệm vụ "${task.title}" trong dự án "${project.name}" lên ${progress}%.`,
+          project: project._id,
+          taskId: task._id,
+          isRead: false,
+        });
+      } catch (notificationError) {
+        console.error(
+          "Lỗi gửi thông báo cập nhật tiến độ:",
+          notificationError
+        );
+      }
+    }
 
     const populated = await populateProject(
       Project.findById(project._id)
@@ -1181,6 +1284,7 @@ export const updateMyTaskProgress = async (req, res) => {
       success: true,
       message: "Cập nhật tiến độ công việc thành công.",
       project: populated,
+      task: populated.tasks.id(taskId),
     });
   } catch (error) {
     console.error("updateMyTaskProgress:", error);
@@ -1191,7 +1295,6 @@ export const updateMyTaskProgress = async (req, res) => {
     });
   }
 };
-
 
 // ======================================
 // QUẢN LÝ: XÓA CÔNG VIỆC

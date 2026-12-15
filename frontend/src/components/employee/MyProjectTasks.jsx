@@ -56,22 +56,22 @@ export default function MyProjectTasks({ projectId, onClose }) {
   const [message, setMessage] = useState("");
 
   // Dữ liệu chỉnh sửa riêng cho từng nhiệm vụ
-useEffect(() => {
-  const handleOutsideClick = (event) => {
-    if (
-      pageRef.current &&
-      !pageRef.current.contains(event.target)
-    ) {
-      onClose?.();
-    }
-  };
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (
+        pageRef.current &&
+        !pageRef.current.contains(event.target)
+      ) {
+        onClose?.();
+      }
+    };
 
-  document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("mousedown", handleOutsideClick);
 
-  return () => {
-    document.removeEventListener("mousedown", handleOutsideClick);
-  };
-}, [onClose]);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+    };
+  }, [onClose]);
 
   const [taskEdits, setTaskEdits] = useState({});
 
@@ -116,6 +116,7 @@ useEffect(() => {
       (currentProject?.tasks || []).forEach((task) => {
         edits[task._id] = {
           progress: Number(task.progress) || 0,
+          status: task.status || "todo",
           employeeNote: task.employeeNote || "",
         };
       });
@@ -165,6 +166,7 @@ useEffect(() => {
           method: "PATCH",
           body: JSON.stringify({
             progress,
+            status: edit.status,
             employeeNote: edit.employeeNote || "",
           }),
         }
@@ -189,7 +191,7 @@ useEffect(() => {
   ).length;
 
   return (
-   <section className="mpt-page" ref={pageRef}>
+    <section className="mpt-page" ref={pageRef}>
       <style>{`
         .mpt-page {
           width: 100%;
@@ -408,6 +410,61 @@ useEffect(() => {
             align-items: stretch;
           }
         }
+          .mpt-status-select {
+          width: 100%;
+          min-height: 40px;
+          padding: 9px 12px;
+          border: 1px solid #e5eaf1;
+          border-radius: 8px;
+          background: #fff;
+          color: #263047;
+          font-family: inherit;
+          font-size: 12px;
+          outline: none;
+        }
+
+        .mpt-status-select:focus {
+          border-color: #3986e8;
+        }
+
+        .mpt-history {
+          margin-top: 18px;
+          padding-top: 14px;
+          border-top: 1px solid #edf0f5;
+        }
+
+        .mpt-history h4 {
+          margin: 0 0 12px;
+          font-size: 13px;
+        }
+
+        .mpt-history-item {
+          padding: 12px;
+          margin-bottom: 9px;
+          background: #f8fafc;
+          border-radius: 9px;
+        }
+
+        .mpt-history-item > div {
+          display: flex;
+          justify-content: space-between;
+          gap: 10px;
+        }
+
+        .mpt-history-item strong {
+          color: #3986e8;
+        }
+
+        .mpt-history-item span,
+        .mpt-history-item small {
+          color: #8791a5;
+          font-size: 11px;
+        }
+
+        .mpt-history-item p {
+          margin: 8px 0;
+          overflow-wrap: anywhere;
+        }
       `}</style>
 
       <div className="mpt-toolbar">
@@ -532,6 +589,32 @@ useEffect(() => {
                         </div>
                       )}
 
+                    <label className="mpt-field-label">
+                      Trạng thái công việc
+                    </label>
+
+                    <select
+                      className="mpt-status-select"
+                      value={edit.status}
+                      onChange={(event) => {
+                        const status = event.target.value;
+
+                        updateTaskField(task._id, "status", status);
+
+                        if (status === "done") {
+                          updateTaskField(task._id, "progress", 100);
+                        } else if (status === "todo") {
+                          updateTaskField(task._id, "progress", 0);
+                        } else if (progress === 0 || progress === 100) {
+                          updateTaskField(task._id, "progress", 5);
+                        }
+                      }}
+                    >
+                      <option value="todo">Chưa bắt đầu</option>
+                      <option value="doing">Đang thực hiện</option>
+                      <option value="done">Hoàn thành</option>
+                    </select>
+
                     <div className="mpt-progress-info">
                       <span>Tiến độ công việc</span>
                       <strong>{progress}%</strong>
@@ -556,6 +639,36 @@ useEffect(() => {
                     <label className="mpt-field-label">
                       Ghi chú cập nhật công việc
                     </label>
+
+                    {task.progressHistory?.length > 0 && (
+                      <div className="mpt-history">
+                        <h4>Lịch sử cập nhật</h4>
+
+                        {[...task.progressHistory]
+                          .reverse()
+                          .map((history) => (
+                            <div
+                              className="mpt-history-item"
+                              key={history._id}
+                            >
+                              <div>
+                                <strong>{history.progress}%</strong>
+                                <span>
+                                  {statusLabels[history.status]}
+                                </span>
+                              </div>
+
+                              <p>
+                                {history.employeeNote || "Không có ghi chú."}
+                              </p>
+
+                              <small>
+                                {new Date(history.updatedAt).toLocaleString("vi-VN")}
+                              </small>
+                            </div>
+                          ))}
+                      </div>
+                    )}
 
                     <textarea
                       className="mpt-note"

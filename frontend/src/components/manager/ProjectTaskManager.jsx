@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import "./ProjectTaskManager.css";
 import {
   ArrowLeft,
   Plus,
@@ -8,6 +9,7 @@ import {
   Trash2,
   CalendarDays,
   UserRound,
+  History,
   FileText,
   Image as ImageIcon,
   AlertTriangle,
@@ -28,6 +30,37 @@ const formatDate = (value) => {
 
   const [year, month, day] = String(value).slice(0, 10).split("-");
   return `${day}/${month}/${year}`;
+};
+
+const formatDateTime = (value) => {
+  if (!value) return "Không xác định";
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Không xác định";
+
+  return date.toLocaleString("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+const getLocalDateString = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+};
+
+const isDateOverdue = (date) => {
+  if (!date) return false;
+
+  const dueDate = String(date).slice(0, 10);
+  return dueDate < getLocalDateString();
 };
 
 const getId = (value) => {
@@ -65,24 +98,26 @@ export default function ProjectTaskManager({ projectId, onClose }) {
   const [form, setForm] = useState(initialTask);
   const [files, setFiles] = useState([]);
   const [taskToDelete, setTaskToDelete] = useState(null);
-const [attachmentToDelete, setAttachmentToDelete] = useState(null);
+  const [attachmentToDelete, setAttachmentToDelete] = useState(null);
+  const [showOverdueConfirm, setShowOverdueConfirm] = useState(false);
+  const [historyTask, setHistoryTask] = useState(null);
   // ================= API =================
-useEffect(() => {
-  const handleOutsideClick = (event) => {
-    if (
-      pageRef.current &&
-      !pageRef.current.contains(event.target)
-    ) {
-      onClose?.();
-    }
-  };
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (
+        pageRef.current &&
+        !pageRef.current.contains(event.target)
+      ) {
+        onClose?.();
+      }
+    };
 
-  document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("mousedown", handleOutsideClick);
 
-  return () => {
-    document.removeEventListener("mousedown", handleOutsideClick);
-  };
-}, [onClose]);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+    };
+  }, [onClose]);
 
   const apiRequest = useCallback(async (path, options = {}) => {
     const token = getToken();
@@ -153,6 +188,10 @@ useEffect(() => {
     ? project.tasks
     : [];
 
+  const projectOverdue =
+    project &&
+    project.status !== "completed" &&
+    isDateOverdue(project.endDate);
   // ================= FORM =================
 
   const updateField = (key, value) => {
@@ -174,7 +213,7 @@ useEffect(() => {
     setShowTaskForm(true);
   };
 
-  const submitTask = async (event) => {
+  const submitTask = (event) => {
     event.preventDefault();
 
     if (!form.title.trim()) {
@@ -196,6 +235,18 @@ useEffect(() => {
       return;
     }
 
+    setError("");
+
+    // Dự án quá hạn: yêu cầu xác nhận trước khi giao việc
+    if (projectOverdue) {
+      setShowOverdueConfirm(true);
+      return;
+    }
+
+    executeSubmitTask();
+  };
+
+  const executeSubmitTask = async () => {
     try {
       setSaving(true);
       setError("");
@@ -221,6 +272,7 @@ useEffect(() => {
         }
       );
 
+      setShowOverdueConfirm(false);
       setShowTaskForm(false);
       setForm(initialTask);
       setFiles([]);
@@ -267,38 +319,38 @@ useEffect(() => {
 
   // ================= XÓA RIÊNG FILE =================
 
- 
-const deleteAttachment = async () => {
-  if (!attachmentToDelete) return;
 
-  const { task, file } = attachmentToDelete;
+  const deleteAttachment = async () => {
+    if (!attachmentToDelete) return;
 
-  if (!file?._id) {
-    setError("Không xác định được mã tệp đính kèm.");
-    setAttachmentToDelete(null);
-    return;
-  }
+    const { task, file } = attachmentToDelete;
 
-  try {
-    setDeletingAttachmentId(file._id);
-    setError("");
-    setMessage("");
+    if (!file?._id) {
+      setError("Không xác định được mã tệp đính kèm.");
+      setAttachmentToDelete(null);
+      return;
+    }
 
-    const data = await apiRequest(
-      `/projects/manager/${projectId}/tasks/${task._id}/attachments/${file._id}`,
-      { method: "DELETE" }
-    );
+    try {
+      setDeletingAttachmentId(file._id);
+      setError("");
+      setMessage("");
 
-    setAttachmentToDelete(null);
-    setMessage(data.message || "Đã xóa tệp đính kèm.");
+      const data = await apiRequest(
+        `/projects/manager/${projectId}/tasks/${task._id}/attachments/${file._id}`,
+        { method: "DELETE" }
+      );
 
-    await loadProject();
-  } catch (err) {
-    setError(err.message || "Không thể xóa tệp đính kèm.");
-  } finally {
-    setDeletingAttachmentId("");
-  }
-};
+      setAttachmentToDelete(null);
+      setMessage(data.message || "Đã xóa tệp đính kèm.");
+
+      await loadProject();
+    } catch (err) {
+      setError(err.message || "Không thể xóa tệp đính kèm.");
+    } finally {
+      setDeletingAttachmentId("");
+    }
+  };
 
   // ================= TIỆN ÍCH =================
 
@@ -328,580 +380,7 @@ const deleteAttachment = async () => {
 
   return (
     <section className="ptm-page" ref={pageRef}>
-      <style>{`
-        .ptm-page {
-          width: 100%;
-          color: #263047;
-        }
 
-        .ptm-top {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 12px;
-          margin-bottom: 20px;
-          flex-wrap: wrap;
-        }
-
-        .ptm-back,
-        .ptm-primary,
-        .ptm-secondary,
-        .ptm-danger {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 7px;
-          min-height: 39px;
-          padding: 0 13px;
-          border-radius: 9px;
-          font-family: inherit;
-          font-size: 12px;
-          font-weight: 600;
-          cursor: pointer;
-          transition: .2s;
-        }
-
-        .ptm-back,
-        .ptm-secondary {
-          border: 1px solid #e2e8f0;
-          background: #fff;
-          color: #475569;
-        }
-
-        .ptm-back:hover,
-        .ptm-secondary:hover {
-          background: #f8fafc;
-        }
-
-        .ptm-primary {
-          border: 1px solid #202d43;
-          background: #202d43;
-          color: white;
-        }
-
-        .ptm-primary:hover {
-          background: #334155;
-        }
-
-        .ptm-danger {
-          border: 1px solid #dc2626;
-          background: #dc2626;
-          color: white;
-        }
-
-        .ptm-danger:hover {
-          background: #b91c1c;
-        }
-
-        .ptm-primary:disabled,
-        .ptm-danger:disabled,
-        .ptm-secondary:disabled {
-          opacity: .55;
-          cursor: not-allowed;
-        }
-
-        .ptm-summary {
-          display: grid;
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-          gap: 12px;
-          margin-bottom: 18px;
-        }
-
-        .ptm-summary-card,
-        .ptm-task-card {
-          background: white;
-          border: 1px solid #edf0f5;
-          border-radius: 12px;
-          padding: 16px;
-          min-width: 0;
-        }
-
-        .ptm-summary-card span {
-          display: block;
-          color: #8791a5;
-          font-size: 11px;
-        }
-
-        .ptm-summary-card strong {
-          display: block;
-          margin-top: 7px;
-          font-size: 20px;
-        }
-
-        .ptm-task-list {
-          display: grid;
-          gap: 12px;
-        }
-
-        .ptm-task-head {
-          display: flex;
-          justify-content: space-between;
-          gap: 10px;
-          align-items: flex-start;
-        }
-
-        .ptm-task-card h3 {
-          margin: 0;
-          font-size: 14px;
-          overflow-wrap: anywhere;
-        }
-
-        .ptm-task-card p {
-          color: #7c879b;
-          font-size: 12px;
-          line-height: 1.7;
-          white-space: pre-wrap;
-          overflow-wrap: anywhere;
-        }
-
-        .ptm-status {
-          display: inline-flex;
-          padding: 5px 9px;
-          border-radius: 20px;
-          background: #eef2f7;
-          color: #475569;
-          font-size: 10px;
-          white-space: nowrap;
-        }
-
-        .ptm-status.done {
-          background: #e8f8f0;
-          color: #219e69;
-        }
-
-        .ptm-status.doing {
-          background: #eaf2ff;
-          color: #3986e8;
-        }
-
-        .ptm-progress {
-          height: 7px;
-          overflow: hidden;
-          border-radius: 20px;
-          background: #edf0f6;
-        }
-
-        .ptm-progress > div {
-          height: 100%;
-          background: #3986e8;
-          transition: width .25s;
-        }
-
-        .ptm-meta {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 13px;
-          margin: 12px 0;
-          color: #7c879b;
-          font-size: 11px;
-        }
-
-        .ptm-meta span {
-          display: inline-flex;
-          align-items: center;
-          gap: 5px;
-        }
-
-        .ptm-files {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 8px;
-          margin-top: 12px;
-        }
-
-        .ptm-file-item {
-          display: inline-flex;
-          align-items: center;
-          gap: 5px;
-          max-width: 100%;
-          padding: 4px 6px 4px 0;
-          border: 1px solid #e5eaf1;
-          border-radius: 8px;
-          background: #fff;
-        }
-
-        .ptm-file-item a {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          min-width: 0;
-          padding: 6px 8px;
-          color: #475569;
-          text-decoration: none;
-          font-size: 11px;
-          overflow-wrap: anywhere;
-        }
-
-        .ptm-file-item a:hover {
-          color: #2563eb;
-        }
-
-        .ptm-file-delete {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          width: 28px;
-          height: 28px;
-          flex-shrink: 0;
-          border: 0;
-          border-radius: 6px;
-          background: #fff1f2;
-          color: #dc6470;
-          cursor: pointer;
-        }
-
-        .ptm-file-delete:hover {
-          background: #ffe0e3;
-        }
-
-        .ptm-file-delete:disabled {
-          opacity: .5;
-          cursor: not-allowed;
-        }
-
-        .ptm-delete {
-          border: 0;
-          background: transparent;
-          color: #dc6470;
-          cursor: pointer;
-          padding: 5px;
-          border-radius: 7px;
-        }
-
-        .ptm-delete:hover {
-          background: #fff1f2;
-        }
-
-        .ptm-alert {
-          padding: 11px 13px;
-          border-radius: 8px;
-          margin-bottom: 12px;
-          font-size: 12px;
-        }
-
-        .ptm-error {
-          color: #dc2626;
-          background: #fff1f2;
-        }
-
-        .ptm-success {
-          color: #16845b;
-          background: #ecfdf5;
-        }
-
-        .ptm-overlay {
-          position: fixed;
-          inset: 0;
-          z-index: 1100;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 14px;
-          background: rgba(15, 23, 42, .58);
-          backdrop-filter: blur(3px);
-          animation: ptmFade .18s ease;
-        }
-
-        .ptm-modal {
-          width: 100%;
-          max-width: 600px;
-          max-height: 92vh;
-          overflow: auto;
-          padding: 22px;
-          border-radius: 16px;
-          background: white;
-          box-shadow: 0 24px 70px rgba(15, 23, 42, .22);
-          animation: ptmPop .2s ease;
-        }
-
-        .ptm-modal-head {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          margin-bottom: 18px;
-        }
-
-        .ptm-modal-head h2 {
-          margin: 0;
-          font-size: 17px;
-        }
-
-        .ptm-close {
-          border: 0;
-          border-radius: 8px;
-          width: 34px;
-          height: 34px;
-          cursor: pointer;
-          background: #f1f3f7;
-        }
-
-        .ptm-form-grid {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 12px;
-        }
-
-        .ptm-field {
-          display: grid;
-          gap: 7px;
-          min-width: 0;
-        }
-
-        .ptm-field.full {
-          grid-column: 1 / -1;
-        }
-
-        .ptm-field label {
-          color: #64748b;
-          font-size: 11px;
-          font-weight: 600;
-        }
-
-        .ptm-field input,
-        .ptm-field textarea,
-        .ptm-field select {
-          width: 100%;
-          box-sizing: border-box;
-          min-height: 40px;
-          padding: 10px;
-          border: 1px solid #e5e9f0;
-          border-radius: 8px;
-          outline: none;
-          font: inherit;
-          font-size: 12px;
-        }
-
-        .ptm-field input:focus,
-        .ptm-field textarea:focus,
-        .ptm-field select:focus {
-          border-color: #7da8e8;
-          box-shadow: 0 0 0 3px rgba(59, 130, 246, .1);
-        }
-
-        .ptm-field textarea {
-          min-height: 100px;
-          resize: vertical;
-        }
-
-        .ptm-modal-actions {
-          display: flex;
-          justify-content: flex-end;
-          gap: 8px;
-          margin-top: 18px;
-        }
-
-        .ptm-empty {
-          padding: 35px 15px;
-          text-align: center;
-          border: 1px dashed #dce3ed;
-          border-radius: 12px;
-          color: #8791a5;
-          background: white;
-          font-size: 12px;
-        }
-
-        .ptm-confirm-modal {
-          max-width: 420px;
-          padding: 25px;
-        }
-
-        .ptm-confirm-icon {
-          width: 52px;
-          height: 52px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 15px;
-          color: #dc2626;
-          background: #fee2e2;
-          margin-bottom: 17px;
-        }
-
-        .ptm-confirm-title {
-          margin: 0 0 9px;
-          color: #172033;
-          font-size: 18px;
-          font-weight: 700;
-        }
-
-        .ptm-confirm-text {
-          margin: 0;
-          color: #64748b;
-          font-size: 13px;
-          line-height: 1.65;
-        }
-
-        .ptm-confirm-task {
-          margin-top: 13px;
-          padding: 11px 12px;
-          border: 1px solid #fee2e2;
-          border-radius: 9px;
-          background: #fff7f7;
-          color: #991b1b;
-          font-size: 12px;
-          font-weight: 600;
-          overflow-wrap: anywhere;
-        }
-
-        @keyframes ptmFade {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-
-        @keyframes ptmPop {
-          from {
-            opacity: 0;
-            transform: translateY(8px) scale(.98);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0) scale(1);
-          }
-        }
-
-        @media (max-width: 650px) {
-          .ptm-summary {
-            grid-template-columns: 1fr;
-          }
-
-          .ptm-form-grid {
-            grid-template-columns: 1fr;
-          }
-
-          .ptm-field.full {
-            grid-column: auto;
-          }
-
-          .ptm-modal {
-            padding: 16px;
-          }
-
-          .ptm-confirm-modal {
-            padding: 22px;
-          }
-
-          .ptm-top {
-            align-items: stretch;
-          }
-
-          .ptm-top > div {
-            width: 100%;
-          }
-
-          .ptm-modal-actions {
-            flex-wrap: wrap;
-          }
-        }
-
-.ptm-file-confirm {
-  max-width: 430px;
-  padding: 26px;
-  border: 1px solid #eef0f4;
-  border-radius: 18px;
-}
-
-.ptm-file-confirm-icon {
-  width: 54px;
-  height: 54px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 17px;
-  border-radius: 16px;
-  color: #dc6470;
-  background: #fff0f1;
-}
-
-.ptm-file-confirm-title {
-  margin: 0 0 9px;
-  color: #172033;
-  font-size: 18px;
-  font-weight: 700;
-}
-
-.ptm-file-confirm-description {
-  margin: 0;
-  color: #718096;
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.ptm-file-confirm-name {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin-top: 16px;
-  padding: 12px;
-  border: 1px solid #edf0f5;
-  border-radius: 10px;
-  background: #f8fafc;
-  color: #475569;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
-.ptm-file-confirm-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 9px;
-  margin-top: 22px;
-}
-
-.ptm-file-confirm-actions button {
-  min-height: 39px;
-  padding: 0 15px;
-  border-radius: 9px;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.ptm-file-cancel {
-  border: 1px solid #e2e8f0;
-  background: #fff;
-  color: #475569;
-}
-
-.ptm-file-cancel:hover {
-  background: #f8fafc;
-}
-
-.ptm-file-confirm-delete {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  border: 1px solid #dc2626;
-  background: #dc2626;
-  color: #fff;
-}
-
-.ptm-file-confirm-delete:hover {
-  background: #b91c1c;
-}
-
-.ptm-file-confirm-actions button:disabled {
-  opacity: .55;
-  cursor: not-allowed;
-}
-
-@media (max-width: 480px) {
-  .ptm-file-confirm {
-    padding: 20px;
-  }
-
-  .ptm-file-confirm-actions {
-    flex-direction: column-reverse;
-  }
-
-  .ptm-file-confirm-actions button {
-    width: 100%;
-  }
-}
-
-      `}</style>
 
       <div className="ptm-top">
         <button
@@ -946,11 +425,23 @@ const deleteAttachment = async () => {
         </div>
       ) : (
         <>
-          <div
-            className="ptm-task-card"
-            style={{ marginBottom: 16 }}
-          >
-            <h2 style={{ margin: "0 0 8px", fontSize: 20 }}>
+
+          {projectOverdue && (
+            <div className="ptm-overdue-alert">
+              <AlertTriangle size={20} />
+
+              <div>
+                <strong>Dự án đã quá thời gian dự kiến hoàn thành!</strong>
+                <p>
+                  Hạn hoàn thành: {formatDate(project.endDate)}.
+                  Vui lòng khẩn trương hoàn thành các công việc còn lại.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="ptm-task-card ptm-project-info">
+            <h2 className="ptm-project-title">
               {project.name}
             </h2>
 
@@ -992,7 +483,7 @@ const deleteAttachment = async () => {
             </div>
           </div>
 
-          <h3 style={{ fontSize: 15, margin: "20px 0 12px" }}>
+          <h3 className="ptm-section-title">
             Danh sách nhiệm vụ
           </h3>
 
@@ -1014,7 +505,7 @@ const deleteAttachment = async () => {
                     key={task._id}
                   >
                     <div className="ptm-task-head">
-                      <div style={{ minWidth: 0 }}>
+                      <div className="ptm-task-main">
                         <h3>{task.title}</h3>
 
                         <div className="ptm-meta">
@@ -1030,41 +521,58 @@ const deleteAttachment = async () => {
                         </div>
                       </div>
 
-                      <button
-                        className="ptm-delete"
-                        type="button"
-                        title="Xóa nhiệm vụ"
-                        disabled={deletingId === task._id}
-                        onClick={() => setTaskToDelete(task)}
-                      >
-                        {deletingId === task._id ? (
-                          <RefreshCw size={16} />
-                        ) : (
-                          <Trash2 size={16} />
-                        )}
-                      </button>
+                      <div className="ptm-task-actions">
+                        <button
+                          className="ptm-history-button"
+                          type="button"
+                          title="Xem lịch sử cập nhật"
+                          onClick={() => setHistoryTask(task)}
+                        >
+                          <History size={15} />
+                          <span>Lịch sử</span>
+                          <span className="ptm-history-count">
+                            {Array.isArray(task.progressHistory)
+                              ? task.progressHistory.length
+                              : 0}
+                          </span>
+                        </button>
+
+                        <button
+                          className="ptm-delete"
+                          type="button"
+                          title="Xóa nhiệm vụ"
+                          disabled={deletingId === task._id}
+                          onClick={() => setTaskToDelete(task)}
+                        >
+                          {deletingId === task._id ? (
+                            <RefreshCw size={16} />
+                          ) : (
+                            <Trash2 size={16} />
+                          )}
+                        </button>
+                      </div>
                     </div>
 
                     <p>
                       {task.description || "Không có mô tả."}
                     </p>
 
-                    <div
-                      className="ptm-task-head"
-                      style={{ marginBottom: 7 }}
-                    >
+                    <div className="ptm-task-head ptm-task-progress-head">
                       <span className={`ptm-status ${task.status || "todo"}`}>
                         {taskStatusLabels[task.status] || "Chưa bắt đầu"}
                       </span>
 
-                      <strong style={{ fontSize: 12 }}>
+                      <strong className="ptm-progress-value">
                         {progress}%
                       </strong>
                     </div>
 
-                    <div className="ptm-progress">
-                      <div style={{ width: `${progress}%` }} />
-                    </div>
+                    <progress
+                      className="ptm-progress-native"
+                      max="100"
+                      value={progress}
+                      aria-label={`Tiến độ ${progress}%`}
+                    />
 
                     {task.employeeNote && (
                       <p>
@@ -1121,6 +629,135 @@ const deleteAttachment = async () => {
             </div>
           )}
         </>
+      )}
+
+      {/* MODAL LỊCH SỬ CẬP NHẬT TIẾN ĐỘ */}
+      {historyTask && (
+        <div
+          className="ptm-overlay"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setHistoryTask(null);
+            }
+          }}
+        >
+          <div
+            className="ptm-modal ptm-history-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ptm-history-title"
+          >
+            <div className="ptm-modal-head">
+              <div>
+                <h2 id="ptm-history-title">Lịch sử cập nhật tiến độ</h2>
+                <p className="ptm-history-task-name">
+                  {historyTask.title}
+                </p>
+              </div>
+
+              <button
+                className="ptm-close"
+                type="button"
+                onClick={() => setHistoryTask(null)}
+                aria-label="Đóng lịch sử"
+              >
+                <X size={17} />
+              </button>
+            </div>
+
+            {Array.isArray(historyTask.progressHistory) &&
+            historyTask.progressHistory.length > 0 ? (
+              <div className="ptm-history-list">
+                {[...historyTask.progressHistory]
+                  .sort(
+                    (a, b) =>
+                      new Date(b.updatedAt || 0) -
+                      new Date(a.updatedAt || 0)
+                  )
+                  .map((entry, index) => {
+                    const updater =
+                      entry.updatedBy && typeof entry.updatedBy === "object"
+                        ? entry.updatedBy
+                        : null;
+
+                    const progress = Math.min(
+                      100,
+                      Math.max(0, Number(entry.progress) || 0)
+                    );
+
+                    return (
+                      <article
+                        className="ptm-history-item"
+                        key={entry._id || `${entry.updatedAt}-${index}`}
+                      >
+                        <div className="ptm-history-item-top">
+                          <div className="ptm-history-person">
+                            <span className="ptm-history-avatar">
+                              <UserRound size={16} />
+                            </span>
+                            <div>
+                              <strong>
+                                {updater?.name || "Nhân viên"}
+                              </strong>
+                              {updater?.employeeCode && (
+                                <small>{updater.employeeCode}</small>
+                              )}
+                            </div>
+                          </div>
+
+                          <time>
+                            {formatDateTime(entry.updatedAt)}
+                          </time>
+                        </div>
+
+                        <div className="ptm-history-progress-row">
+                          <strong>{progress}%</strong>
+                          <span className={`ptm-status ${entry.status || "todo"}`}>
+                            {taskStatusLabels[entry.status] || "Chưa bắt đầu"}
+                          </span>
+                        </div>
+
+                        <progress
+                          className="ptm-progress-native"
+                          max="100"
+                          value={progress}
+                          aria-label={`Tiến độ ${progress}%`}
+                        />
+
+                        <div className="ptm-history-note">
+                          <span>Ghi chú cập nhật</span>
+                          <p>
+                            {entry.employeeNote?.trim()
+                              ? entry.employeeNote
+                              : "Không có ghi chú trong lần cập nhật này."}
+                          </p>
+                        </div>
+                      </article>
+                    );
+                  })}
+              </div>
+            ) : (
+              <div className="ptm-history-empty">
+                <History size={25} />
+                <strong>Chưa có lịch sử cập nhật</strong>
+                <p>
+                  Lịch sử sẽ xuất hiện khi nhân viên cập nhật tiến độ nhiệm vụ.
+                </p>
+              </div>
+            )}
+
+            <div className="ptm-modal-actions">
+              <button
+                className="ptm-secondary"
+                type="button"
+                onClick={() => setHistoryTask(null)}
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* FORM GIAO NHIỆM VỤ */}
@@ -1282,6 +919,56 @@ const deleteAttachment = async () => {
         </div>
       )}
 
+      {showOverdueConfirm && (
+        <div className="ptm-overlay">
+          <div
+            className="ptm-modal ptm-overdue-confirm"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="ptm-overdue-icon">
+              <AlertTriangle size={27} />
+            </div>
+
+            <h2>Dự án đã quá hạn!</h2>
+
+            <p>
+              Dự án <strong>{project?.name}</strong> đã vượt quá
+              thời gian dự kiến hoàn thành.
+            </p>
+
+            <p>
+              Hạn hoàn thành: <strong>{formatDate(project?.endDate)}</strong>.
+            </p>
+
+            <p>
+              Bạn vẫn có thể giao nhiệm vụ mới, nhưng cần xác nhận
+              để tiếp tục.
+            </p>
+
+            <div className="ptm-modal-actions">
+              <button
+                type="button"
+                className="ptm-secondary"
+                disabled={saving}
+                onClick={() => setShowOverdueConfirm(false)}
+              >
+                Quay lại
+              </button>
+
+              <button
+                type="button"
+                className="ptm-danger"
+                disabled={saving}
+                onClick={executeSubmitTask}
+              >
+                {saving ? "Đang giao việc..." : "Vẫn giao nhiệm vụ"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODAL XÁC NHẬN XÓA NHIỆM VỤ */}
       {taskToDelete && (
         <div
@@ -1356,87 +1043,87 @@ const deleteAttachment = async () => {
         </div>
       )}
 
-{attachmentToDelete && (
-  <div
-    className="ptm-overlay"
-    role="presentation"
-    onMouseDown={(event) => {
-      if (
-        event.target === event.currentTarget &&
-        !deletingAttachmentId
-      ) {
-        setAttachmentToDelete(null);
-      }
-    }}
-  >
-    <div
-      className="ptm-modal ptm-file-confirm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="ptm-file-confirm-title"
-    >
-      <div className="ptm-file-confirm-icon">
-        <AlertTriangle size={26} />
-      </div>
-
-      <h2
-        className="ptm-file-confirm-title"
-        id="ptm-file-confirm-title"
-      >
-        Xóa tệp đính kèm?
-      </h2>
-
-      <p className="ptm-file-confirm-description">
-        Bạn có chắc chắn muốn xóa tệp này không?
-        Tệp sẽ bị gỡ khỏi nhiệm vụ và yêu cầu xóa khỏi Cloudinary.
-      </p>
-
-      <div className="ptm-file-confirm-name">
-        {String(
-          attachmentToDelete.file.mimeType || ""
-        ).startsWith("image/") ? (
-          <ImageIcon size={17} />
-        ) : (
-          <FileText size={17} />
-        )}
-
-        <span>
-          {attachmentToDelete.file.originalName || "Tệp đính kèm"}
-        </span>
-      </div>
-
-      <div className="ptm-file-confirm-actions">
-        <button
-          className="ptm-file-cancel"
-          type="button"
-          disabled={Boolean(deletingAttachmentId)}
-          onClick={() => setAttachmentToDelete(null)}
+      {attachmentToDelete && (
+        <div
+          className="ptm-overlay"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              !deletingAttachmentId
+            ) {
+              setAttachmentToDelete(null);
+            }
+          }}
         >
-          Hủy bỏ
-        </button>
+          <div
+            className="ptm-modal ptm-file-confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ptm-file-confirm-title"
+          >
+            <div className="ptm-file-confirm-icon">
+              <AlertTriangle size={26} />
+            </div>
 
-        <button
-          className="ptm-file-confirm-delete"
-          type="button"
-          disabled={Boolean(deletingAttachmentId)}
-          onClick={deleteAttachment}
-        >
-          {deletingAttachmentId ? (
-            <>
-              <RefreshCw size={14} />
-              Đang xóa...
-            </>
-          ) : (
-            <>
-              <Trash2 size={14} />
-              Xác nhận xóa
-            </>
-          )}
-        </button>
-      </div>
-    </div>
-  </div>
-)}
+            <h2
+              className="ptm-file-confirm-title"
+              id="ptm-file-confirm-title"
+            >
+              Xóa tệp đính kèm?
+            </h2>
+
+            <p className="ptm-file-confirm-description">
+              Bạn có chắc chắn muốn xóa tệp này không?
+              Tệp sẽ bị gỡ khỏi nhiệm vụ và yêu cầu xóa khỏi Cloudinary.
+            </p>
+
+            <div className="ptm-file-confirm-name">
+              {String(
+                attachmentToDelete.file.mimeType || ""
+              ).startsWith("image/") ? (
+                <ImageIcon size={17} />
+              ) : (
+                <FileText size={17} />
+              )}
+
+              <span>
+                {attachmentToDelete.file.originalName || "Tệp đính kèm"}
+              </span>
+            </div>
+
+            <div className="ptm-file-confirm-actions">
+              <button
+                className="ptm-file-cancel"
+                type="button"
+                disabled={Boolean(deletingAttachmentId)}
+                onClick={() => setAttachmentToDelete(null)}
+              >
+                Hủy bỏ
+              </button>
+
+              <button
+                className="ptm-file-confirm-delete"
+                type="button"
+                disabled={Boolean(deletingAttachmentId)}
+                onClick={deleteAttachment}
+              >
+                {deletingAttachmentId ? (
+                  <>
+                    <RefreshCw size={14} />
+                    Đang xóa...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={14} />
+                    Xác nhận xóa
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </section>
   );

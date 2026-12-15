@@ -14,7 +14,13 @@ const notificationSchema = new mongoose.Schema(
       type: String,
       enum: [
         "project_assigned",
+        "project_progress_updated",
         "project_updated",
+
+        // Thông báo dự án và công việc quá hạn
+        "project_overdue_daily",
+        "task_overdue_daily",
+
         "leave_request",
         "leave_approved",
         "leave_rejected",
@@ -58,6 +64,13 @@ const notificationSchema = new mongoose.Schema(
       default: null,
     },
 
+    // Khóa chống tạo thông báo trùng trong cùng một ngày
+    reminderKey: {
+      type: String,
+      trim: true,
+      sparse: true,
+    },
+
     leaveRequest: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "LeaveRequest",
@@ -79,6 +92,7 @@ const notificationSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+
     rewardType: {
       type: String,
       enum: ["Thưởng", "Phạt"],
@@ -106,6 +120,12 @@ notificationSchema.index({ recipient: 1, isRead: 1 });
 notificationSchema.index({ leaveRequest: 1, type: 1 });
 notificationSchema.index({ payroll: 1, type: 1 });
 notificationSchema.index({ reward: 1, type: 1 });
+
+// Đảm bảo mỗi khóa nhắc nhở chỉ được tạo một lần
+notificationSchema.index(
+  { reminderKey: 1 },
+  { unique: true, sparse: true }
+);
 
 const Notification = mongoose.model(
   "Notification",
