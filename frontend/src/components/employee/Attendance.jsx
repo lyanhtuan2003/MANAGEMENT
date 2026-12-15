@@ -207,7 +207,14 @@ export default function Attendance() {
     const timer = window.setInterval(() => setCurrentTime(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+  // Tự động đồng bộ dữ liệu chấm công mỗi 15 giây
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      loadData();
+    }, 15000);
 
+    return () => window.clearInterval(timer);
+  }, [loadData]);
   // ========================================
   // TẢI DỮ LIỆU
   // ========================================
@@ -281,9 +288,16 @@ export default function Attendance() {
 
   const overtimeStatus = todayRecord?.overtimeStatus || "not_started";
 
+  // Ưu tiên lịch đã được lưu tại thời điểm nhân viên chấm công.
+  const todayStartTime =
+    todayRecord?.scheduledStartTime || schedule.startTime;
+
+  const todayEndTime =
+    todayRecord?.scheduledEndTime || schedule.endTime;
+
   const scheduledEndAt = getVietnamDateTimeStamp(
     todayRecord?.date || getVietnamToday(),
-    todayRecord?.scheduledEndTime || schedule.endTime
+    todayEndTime
   );
 
   const graceEndAt = todayRecord?.overtimeGraceEndsAt
@@ -468,12 +482,12 @@ export default function Attendance() {
         <div className="attendance-schedule-info">
           <span>
             <strong>Giờ bắt đầu:</strong>{" "}
-            {schedule.startTime}
+            {todayStartTime}
           </span>
 
           <span>
             <strong>Giờ kết thúc:</strong>{" "}
-            {schedule.endTime}
+            {todayEndTime}
           </span>
         </div>
 

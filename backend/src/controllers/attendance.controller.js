@@ -979,23 +979,19 @@ export const startOvertime = async (req, res) => {
       });
     }
 
-    // Chỉ cho phép bắt đầu tăng ca trong 5 phút sau giờ kết thúc.
-    if (
-      currentTime < scheduledEndTimestamp ||
-      currentTime >= graceEndTimestamp
-    ) {
+    // Chưa đến giờ kết thúc ca
+    if (currentTime < scheduledEndTimestamp) {
       return res.status(400).json({
         success: false,
-        message: "Đã hết thời gian cho phép bắt đầu tăng ca.",
-        debug: {
-          serverTime: new Date(currentTime).toISOString(),
-          scheduledEndAt: new Date(
-            scheduledEndTimestamp
-          ).toISOString(),
-          graceEndAt: new Date(
-            graceEndTimestamp
-          ).toISOString(),
-        },
+        message: "Chưa đến giờ kết thúc ca làm việc. Bạn chưa thể bắt đầu tăng ca.",
+      });
+    }
+
+    // Đã hết 5 phút chờ bắt đầu tăng ca
+    if (currentTime >= graceEndTimestamp) {
+      return res.status(400).json({
+        success: false,
+        message: "Đã hết 5 phút cho phép bắt đầu tăng ca.",
       });
     }
 
