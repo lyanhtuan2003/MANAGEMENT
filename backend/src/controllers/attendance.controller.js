@@ -1124,9 +1124,13 @@ export const autoCheckoutAttendance = async (req, res) => {
     const now = new Date();
 
     const pendingRecords = await Attendance.find({
-      checkIn: { $ne: "" },
-      checkOut: "",
-      overtimeStatus: "not_started",
+      checkIn: { $nin: ["", null] },
+      $or: [
+        { checkOut: "" },
+        { checkOut: null },
+        { checkOut: { $exists: false } },
+      ],
+      overtimeStatus: { $in: ["not_started", null] },
       overtimeGraceEndsAt: { $lte: now },
     }).limit(500);
 
@@ -1141,8 +1145,12 @@ export const autoCheckoutAttendance = async (req, res) => {
       const result = await Attendance.updateOne(
         {
           _id: record._id,
-          checkOut: "",
-          overtimeStatus: "not_started",
+          $or: [
+            { checkOut: "" },
+            { checkOut: null },
+            { checkOut: { $exists: false } },
+          ],
+          overtimeStatus: { $in: ["not_started", null] },
           overtimeGraceEndsAt: { $lte: now },
         },
         {
