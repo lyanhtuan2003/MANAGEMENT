@@ -362,7 +362,7 @@
 
 .manager-data-page .manager-table {
   width: 100%;
-  min-width: 1000px;
+  min-width: 1120px;
   border-collapse: collapse;
   table-layout: auto;
   text-align: left;
@@ -1010,7 +1010,7 @@ form.manager-modal {
 
 .attendance-employee-history-modal .attendance-history-stats {
   display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
   gap: 12px !important;
   width: 100% !important;
   min-width: 0 !important;
@@ -1354,7 +1354,7 @@ form.manager-modal {
   }
 
   .manager-data-page .manager-table {
-    min-width: 1000px;
+    min-width: 1120px;
   }
 
   .manager-data-page .payroll-pagination {
@@ -2222,4 +2222,36 @@ form.manager-modal {
   .attendance-schedule-times {
     gap: 5px;
   }
+}
+
+
+/* =====================================================
+   ATTENDANCE HISTORY - OVERTIME DISPLAY
+===================================================== */
+
+.attendance-employee-history-modal .attendance-history-stat.purple {
+  background: #f5f2ff !important;
+  border-color: #e8e1ff !important;
+}
+
+.attendance-employee-history-modal .history-minute.overtime {
+  background: #f0edff !important;
+  color: #6256df !important;
+}
+
+.manager-data-page .history-minute.overtime {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 8px;
+  border-radius: 20px;
+  background: #f0edff;
+  color: #6256df;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.attendance-employee-history-modal .attendance-history-table {
+  min-width: 790px !important;
 }

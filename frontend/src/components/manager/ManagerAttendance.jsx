@@ -35,6 +35,26 @@ const formatDate = (value) => {
 const formatNumber = (value) =>
   Number(value || 0).toLocaleString("vi-VN");
 
+const formatDuration = (value) => {
+  const totalMinutes = Math.max(0, Math.floor(Number(value) || 0));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  if (hours === 0) return `${minutes} phút`;
+  if (minutes === 0) return `${hours} giờ`;
+  return `${hours} giờ ${minutes} phút`;
+};
+
+const getAttendanceStatus = (record) => {
+  if (!record?.checkIn) return "Chưa chấm công";
+  if (record.overtimeStatus === "completed") return "Đã tăng ca";
+  if (record.overtimeStatus === "auto_closed" || record.checkoutType === "auto") {
+    return "Tự động kết thúc";
+  }
+  if (record.checkOut) return "Đã chấm công";
+  return "Đang làm việc";
+};
+
 const getStoredLateMinutes = (record) =>
   Math.max(0, Number(record?.lateMinutes || 0));
 
@@ -303,6 +323,16 @@ export default function ManagerAttendance() {
       ),
       checkedOut: historyRecords.filter((record) => Boolean(record.checkOut))
         .length,
+      overtimeCount: historyRecords.filter(
+        (record) =>
+          record.overtimeStatus === "completed" &&
+          Number(record.overtimeMinutes || 0) > 0
+      ).length,
+      overtimeMinutes: historyRecords.reduce(
+        (sum, record) =>
+          sum + Math.max(0, Number(record.overtimeMinutes || 0)),
+        0
+      ),
     }),
     [historyRecords]
   );
@@ -436,7 +466,7 @@ export default function ManagerAttendance() {
       setShowSchedule(false);
 
       setMessage(
-        `Đã cập nhật lịch làm việc thành công. Đã gửi thông báo cho ${result.notificationCount || 0} nhân viên. Lịch sử chấm công cũ được giữ nguyên.`
+        `Đã cập nhật lịch làm việc thành công. Đã gửi thông báo cho ${result.notificationCount || 0} nhân viên. Đã cập nhật ${result.updatedOpenRecords || 0} lượt chấm công đang mở hôm nay.`
       );
 
       await loadAttendance(false);
@@ -579,7 +609,7 @@ export default function ManagerAttendance() {
             title="Lượt đi muộn"
             value={formatNumber(totalLateCount)}
             color="orange"
-            note={`${formatNumber(totalLateMinutes)} phút đi muộn`}
+            note={`${formatDuration(totalLateMinutes)} đi muộn`}
           />
 
           <StatCard
@@ -615,6 +645,7 @@ export default function ManagerAttendance() {
                   <th>Giờ ra</th>
                   <th>Đi muộn</th>
                   <th>Về sớm</th>
+                  <th>Tăng ca</th>
                   <th>Trạng thái / Lịch sử</th>
                 </tr>
               </thead>
@@ -622,7 +653,7 @@ export default function ManagerAttendance() {
               <tbody>
                 {filteredEmployees.length === 0 ? (
                   <tr>
-                    <td colSpan="8" className="empty-state">
+                    <td colSpan="9" className="empty-state">
                       {loading
                         ? "Đang tải dữ liệu..."
                         : "Không có dữ liệu chấm công."}
@@ -680,7 +711,7 @@ export default function ManagerAttendance() {
                         <td>
                           {record?.checkIn && late > 0 ? (
                             <span className="status-badge pending">
-                              {formatNumber(late)} phút
+                              {formatDuration(late)}
                             </span>
                           ) : (
                             "—"
@@ -690,7 +721,22 @@ export default function ManagerAttendance() {
                         <td>
                           {record?.checkOut && early > 0 ? (
                             <span className="status-badge rejected">
-                              {formatNumber(early)} phút
+                              {formatDuration(early)}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+
+                        <td>
+                          {record?.overtimeStatus === "completed" &&
+                          Number(record?.overtimeMinutes || 0) > 0 ? (
+                            <span className="history-minute overtime">
+                              {formatDuration(record.overtimeMinutes)}
+                            </span>
+                          ) : record?.overtimeStatus === "active" ? (
+                            <span className="history-minute overtime">
+                              Đang tăng ca
                             </span>
                           ) : (
                             "—"
@@ -707,11 +753,7 @@ export default function ManagerAttendance() {
                                 : "pending"
                                 }`}
                             >
-                              {record?.checkIn
-                                ? record?.checkOut
-                                  ? "Đã chấm công"
-                                  : "Đang làm việc"
-                                : "Chưa chấm công"}
+                              {getAttendanceStatus(record)}
                             </span>
 
                             <button
@@ -865,18 +907,29 @@ export default function ManagerAttendance() {
                   <div>
                     <span>Đi muộn</span>
                     <strong>
-                      {formatNumber(selectedEmployee.record.lateMinutes)} phút
+                      {formatDuration(selectedEmployee.record.lateMinutes)}
                     </strong>
                   </div>
 
                   <div>
                     <span>Về sớm</span>
                     <strong>
-                      {formatNumber(
+                      {formatDuration(
                         selectedEmployee.record.earlyLeaveMinutes
-                      )}{" "}
-                      phút
+                      )}
                     </strong>
+                  </div>
+                  <div>
+                    <span>Thời gian tăng ca</span>
+                    <strong>
+                      {selectedEmployee.record.overtimeStatus === "active"
+                        ? "Đang tăng ca"
+                        : formatDuration(selectedEmployee.record.overtimeMinutes)}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Trạng thái</span>
+                    <strong>{getAttendanceStatus(selectedEmployee.record)}</strong>
                   </div>
                 </div>
 
@@ -999,13 +1052,13 @@ export default function ManagerAttendance() {
               <div className="attendance-history-stat orange">
                 <span>Lượt đi muộn</span>
                 <strong>{formatNumber(historySummary.lateCount)}</strong>
-                <small>{formatNumber(historySummary.lateMinutes)} phút</small>
+                <small>{formatDuration(historySummary.lateMinutes)}</small>
               </div>
 
               <div className="attendance-history-stat red">
                 <span>Lượt về sớm</span>
                 <strong>{formatNumber(historySummary.earlyCount)}</strong>
-                <small>{formatNumber(historySummary.earlyMinutes)} phút</small>
+                <small>{formatDuration(historySummary.earlyMinutes)}</small>
               </div>
 
               <div className="attendance-history-stat green">
@@ -1014,6 +1067,12 @@ export default function ManagerAttendance() {
                 <small>
                   Trên {formatNumber(historyRecords.length)} bản ghi
                 </small>
+              </div>
+
+              <div className="attendance-history-stat purple">
+                <span>Lượt tăng ca</span>
+                <strong>{formatNumber(historySummary.overtimeCount)}</strong>
+                <small>{formatDuration(historySummary.overtimeMinutes)} tăng ca</small>
               </div>
             </div>
 
@@ -1027,6 +1086,7 @@ export default function ManagerAttendance() {
                     <th>Giờ ra</th>
                     <th>Đi muộn</th>
                     <th>Về sớm</th>
+                    <th>Tăng ca</th>
                     <th>Trạng thái</th>
                   </tr>
                 </thead>
@@ -1034,13 +1094,13 @@ export default function ManagerAttendance() {
                 <tbody>
                   {historyLoading ? (
                     <tr>
-                      <td colSpan="6" className="empty-state">
+                      <td colSpan="7" className="empty-state">
                         Đang tải lịch sử chấm công...
                       </td>
                     </tr>
                   ) : historyRecords.length === 0 ? (
                     <tr>
-                      <td colSpan="6" className="empty-state">
+                      <td colSpan="7" className="empty-state">
                         Nhân viên chưa có dữ liệu chấm công trong khoảng thời
                         gian này.
                       </td>
@@ -1055,7 +1115,7 @@ export default function ManagerAttendance() {
                         <td>
                           {Number(record.lateMinutes || 0) > 0 ? (
                             <span className="history-minute late">
-                              {formatNumber(record.lateMinutes)} phút
+                              {formatDuration(record.lateMinutes)}
                             </span>
                           ) : (
                             "—"
@@ -1065,7 +1125,22 @@ export default function ManagerAttendance() {
                         <td>
                           {Number(record.earlyLeaveMinutes || 0) > 0 ? (
                             <span className="history-minute early">
-                              {formatNumber(record.earlyLeaveMinutes)} phút
+                              {formatDuration(record.earlyLeaveMinutes)}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+
+                        <td>
+                          {record.overtimeStatus === "completed" &&
+                          Number(record.overtimeMinutes || 0) > 0 ? (
+                            <span className="history-minute overtime">
+                              {formatDuration(record.overtimeMinutes)}
+                            </span>
+                          ) : record.overtimeStatus === "active" ? (
+                            <span className="history-minute overtime">
+                              Đang tăng ca
                             </span>
                           ) : (
                             "—"
@@ -1081,11 +1156,7 @@ export default function ManagerAttendance() {
                               : "rejected"
                               }`}
                           >
-                            {record.checkIn
-                              ? record.checkOut
-                                ? "Đã chấm công"
-                                : "Đang làm việc"
-                              : "Chưa chấm công"}
+                            {getAttendanceStatus(record)}
                           </span>
                         </td>
                       </tr>
