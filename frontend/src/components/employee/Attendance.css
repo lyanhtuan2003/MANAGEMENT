@@ -931,3 +931,159 @@
     height: 34px;
   }
 }
+
+/* ========================================
+   TĂNG CA - THÔNG BÁO VÀ NÚT
+======================================== */
+
+.attendance-overtime-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 15px 16px;
+  margin: 14px 0;
+  border: 1px solid transparent;
+  border-radius: 11px;
+}
+
+.attendance-overtime-notice-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+}
+
+.attendance-overtime-notice-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.attendance-overtime-notice-content strong {
+  color: #243247;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.attendance-overtime-notice-content span {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.attendance-overtime-notice.grace {
+  background: #fff8e9;
+  border-color: #f8dfaa;
+}
+
+.attendance-overtime-notice.grace .attendance-overtime-notice-icon {
+  color: #b7791f;
+  background: #ffedc2;
+}
+
+.attendance-countdown {
+  align-self: flex-start;
+  margin-top: 3px;
+  color: #a16207;
+  font-size: 25px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 1px;
+}
+
+.attendance-overtime-notice.active {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.attendance-overtime-notice.active .attendance-overtime-notice-icon {
+  color: #2563eb;
+  background: #dbeafe;
+}
+
+.attendance-overtime-notice.expired {
+  background: #fff1f2;
+  border-color: #fecdd3;
+}
+
+.attendance-overtime-notice.expired .attendance-overtime-notice-icon {
+  color: #be123c;
+  background: #ffe4e6;
+}
+
+.attendance-overtime-notice.completed {
+  background: #ecfdf5;
+  border-color: #bbf7d0;
+}
+
+.attendance-overtime-notice.completed .attendance-overtime-notice-icon {
+  color: #059669;
+  background: #d1fae5;
+}
+
+.overtime-start-button {
+  color: #fff;
+  background: linear-gradient(135deg, #d97706, #ea580c);
+}
+
+.overtime-end-button {
+  color: #fff;
+  background: linear-gradient(135deg, #2563eb, #4f46e5);
+}
+
+.attendance-finished-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 47px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  color: #15803d;
+  background: #ecfdf5;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: center;
+}
+
+.attendance-status.overtime {
+  color: #1d4ed8;
+  background: #dbeafe;
+}
+
+.attendance-status.auto {
+  color: #be123c;
+  background: #ffe4e6;
+}
+
+@media (max-width: 600px) {
+  .attendance-overtime-notice {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .attendance-overtime-notice-content strong {
+    font-size: 12px;
+  }
+
+  .attendance-overtime-notice-content span {
+    font-size: 11px;
+  }
+
+  .attendance-countdown {
+    font-size: 23px;
+  }
+
+  .attendance-finished-state {
+    font-size: 11px;
+    line-height: 1.5;
+  }
+}

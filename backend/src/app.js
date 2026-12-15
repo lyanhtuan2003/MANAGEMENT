@@ -7,7 +7,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 import connectDB from "./config/db.js";
-
+import cronRoutes from "./routes/cron.routes.js";
 // IMPORT ROUTES
 import authRoutes from "./routes/auth.routes.js";
 import employeeRoutes from "./routes/employee.routes.js";
@@ -20,6 +20,7 @@ import notificationRoutes from "./routes/notification.routes.js";
 import rewardRoutes from "./routes/reward.routes.js";
 import companyTransactionRoutes from "./routes/companyTransaction.routes.js";
 import profileRoutes from "./routes/profile.routes.js";
+
 
 import errorHandler from "./middleware/errorHandler.js";
 
@@ -205,6 +206,9 @@ app.use("/api/auth", authRoutes);
 app.use("/api/employees", employeeRoutes);
 app.use("/api/accountants", accountantRoutes);
 app.use("/api/attendance", attendanceRoutes);
+
+// CRON TỰ ĐỘNG KẾT THÚC CHẤM CÔNG
+app.use("/api/cron", cronRoutes);
 app.use("/api/leave", leaveRoutes);
 app.use("/api/payroll", payrollRoutes);
 app.use("/api/projects", projectRoutes);

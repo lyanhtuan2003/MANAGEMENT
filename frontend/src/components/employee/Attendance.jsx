@@ -13,6 +13,8 @@ import {
   AlertCircle,
   LoaderCircle,
   RefreshCw,
+  Hourglass,
+  Timer,
 } from "lucide-react";
 
 import "./Attendance.css";
@@ -85,6 +87,28 @@ const calculateLate = (checkIn, startTime) => {
   return Math.max(0, actual - expected);
 };
 
+const getVietnamDateTimeStamp = (date, time) => {
+  if (!date || !time) return null;
+  const value = new Date(`${date}T${time}:00+07:00`);
+  return Number.isNaN(value.getTime()) ? null : value.getTime();
+};
+
+const formatCountdown = (milliseconds) => {
+  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+};
+
+const getOvertimeLabel = (record) => {
+  switch (record?.overtimeStatus) {
+    case "active": return "Đang tăng ca";
+    case "completed": return `Đã tăng ca ${Number(record.overtimeMinutes || 0)} phút`;
+    case "auto_closed": return "Đã tự động kết thúc";
+    default: return "";
+  }
+};
+
 const readUser = () => {
   try {
     return JSON.parse(localStorage.getItem("user") || "{}");
@@ -154,8 +178,14 @@ export default function Attendance() {
 
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [currentTime, setCurrentTime] = useState(Date.now());
 
   const user = useMemo(() => readUser(), []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // ========================================
   // TẢI DỮ LIỆU
@@ -228,6 +258,35 @@ export default function Attendance() {
   const earlyLeaveMinutes =
     Number(todayRecord?.earlyLeaveMinutes) || 0;
 
+  const overtimeStatus = todayRecord?.overtimeStatus || "not_started";
+  const scheduledEndAt = getVietnamDateTimeStamp(
+    todayRecord?.date || getVietnamToday(),
+    todayRecord?.scheduledEndTime || schedule.endTime
+  );
+  const graceEndAt = todayRecord?.overtimeGraceEndsAt
+    ? new Date(todayRecord.overtimeGraceEndsAt).getTime()
+    : scheduledEndAt !== null
+    ? scheduledEndAt + 5 * 60 * 1000
+    : null;
+
+  const isAfterScheduledEnd =
+    checkedIn && !checkedOut &&
+    scheduledEndAt !== null &&
+    currentTime >= scheduledEndAt;
+
+  const isGracePeriod =
+    isAfterScheduledEnd &&
+    graceEndAt !== null &&
+    currentTime < graceEndAt &&
+    overtimeStatus === "not_started";
+
+  const isOvertimeActive = overtimeStatus === "active" && !checkedOut;
+  const graceRemaining = isGracePeriod && graceEndAt !== null
+    ? graceEndAt - currentTime
+    : 0;
+  const overtimeMinutes = Number(todayRecord?.overtimeMinutes || 0);
+  const overtimeLabel = getOvertimeLabel(todayRecord);
+
   // ========================================
   // CHẤM CÔNG VÀO / RA
   // ========================================
@@ -237,9 +296,10 @@ export default function Attendance() {
 
     if (type === "check-in" && checkedIn) return;
 
-    if (type === "check-out" && (!checkedIn || checkedOut)) {
-      return;
-    }
+    if (
+      type === "check-out" &&
+      (!checkedIn || checkedOut || isAfterScheduledEnd || isOvertimeActive)
+    ) return;
 
     try {
       setSubmitting(type);
@@ -263,6 +323,30 @@ export default function Attendance() {
         err.message || "Không thể thực hiện chấm công."
       );
 
+      await loadData();
+    } finally {
+      setSubmitting("");
+    }
+  };
+
+  const handleOvertime = async (type) => {
+    if (submitting || loading) return;
+    if (type === "start" && !isGracePeriod) return;
+    if (type === "end" && !isOvertimeActive) return;
+
+    try {
+      setSubmitting(`overtime-${type}`);
+      setError("");
+      setMessage("");
+      const data = await request(
+        type === "start" ? "/overtime/start" : "/overtime/end",
+        { method: "POST" }
+      );
+      setMessage(data.message || "Cập nhật tăng ca thành công.");
+      await loadData();
+    } catch (err) {
+      console.error("Overtime action error:", err);
+      setError(err.message || "Không thể thực hiện thao tác tăng ca.");
       await loadData();
     } finally {
       setSubmitting("");
@@ -416,52 +500,101 @@ const goToPage = (page) => {
           </div>
         )}
 
-        {/* NÚT CHẤM CÔNG */}
+        {checkedIn && overtimeStatus === "not_started" && isGracePeriod && (
+          <div className="attendance-overtime-notice grace">
+            <div className="attendance-overtime-notice-icon"><Hourglass size={20} /></div>
+            <div className="attendance-overtime-notice-content">
+              <strong>Đang trong 5 phút chờ tăng ca</strong>
+              <span>Bạn cần bắt đầu tăng ca trước khi thời gian chờ kết thúc.</span>
+              <b className="attendance-countdown">{formatCountdown(graceRemaining)}</b>
+            </div>
+          </div>
+        )}
+
+        {checkedIn && overtimeStatus === "not_started" && isAfterScheduledEnd && !isGracePeriod && !checkedOut && (
+          <div className="attendance-overtime-notice expired">
+            <div className="attendance-overtime-notice-icon"><AlertCircle size={20} /></div>
+            <div className="attendance-overtime-notice-content">
+              <strong>Đã hết thời gian bắt đầu tăng ca</strong>
+              <span>Hệ thống đang chờ tác vụ tự động kết thúc chấm công tại giờ kết thúc ca.</span>
+            </div>
+          </div>
+        )}
+
+        {isOvertimeActive && (
+          <div className="attendance-overtime-notice active">
+            <div className="attendance-overtime-notice-icon"><Timer size={20} /></div>
+            <div className="attendance-overtime-notice-content">
+              <strong>Bạn đang trong thời gian tăng ca</strong>
+              <span>
+                Bắt đầu lúc {todayRecord?.overtimeStartedAt
+                  ? new Date(todayRecord.overtimeStartedAt).toLocaleTimeString("vi-VN", {
+                      timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit",
+                    })
+                  : "--:--"}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {checkedOut && overtimeLabel && (
+          <div className={`attendance-overtime-notice ${overtimeStatus === "auto_closed" ? "expired" : "completed"}`}>
+            <div className="attendance-overtime-notice-icon"><CheckCircle2 size={20} /></div>
+            <div className="attendance-overtime-notice-content">
+              <strong>{overtimeLabel}</strong>
+              {overtimeStatus === "completed" && <span>Tổng thời gian tăng ca: {overtimeMinutes} phút.</span>}
+            </div>
+          </div>
+        )}
+
+        {/* NÚT CHẤM CÔNG VÀ TĂNG CA */}
         <div className="attendance-actions">
-          <button
-            type="button"
-            className="attendance-button check-in-button"
-            disabled={loading || Boolean(submitting) || checkedIn}
-            onClick={() => handleAttendance("check-in")}
-          >
-            {submitting === "check-in" ? (
-              <LoaderCircle
-                className="attendance-spinner"
-                size={18}
-              />
-            ) : (
+          {!checkedIn && (
+            <button type="button" className="attendance-button check-in-button"
+              disabled={loading || Boolean(submitting)}
+              onClick={() => handleAttendance("check-in")}>
+              {submitting === "check-in" ? <LoaderCircle className="attendance-spinner" size={18} /> : <CheckCircle2 size={18} />}
+              Chấm công vào
+            </button>
+          )}
+
+          {checkedIn && !checkedOut && !isAfterScheduledEnd && !isOvertimeActive && (
+            <button type="button" className="attendance-button check-out-button"
+              disabled={loading || Boolean(submitting)}
+              onClick={() => handleAttendance("check-out")}>
+              {submitting === "check-out" ? <LoaderCircle className="attendance-spinner" size={18} /> : <Clock size={18} />}
+              Chấm công ra
+            </button>
+          )}
+
+          {isGracePeriod && (
+            <button type="button" className="attendance-button overtime-start-button"
+              disabled={loading || Boolean(submitting)}
+              onClick={() => handleOvertime("start")}>
+              {submitting === "overtime-start" ? <LoaderCircle className="attendance-spinner" size={18} /> : <Timer size={18} />}
+              Bắt đầu tăng ca
+            </button>
+          )}
+
+          {isOvertimeActive && (
+            <button type="button" className="attendance-button overtime-end-button"
+              disabled={loading || Boolean(submitting)}
+              onClick={() => handleOvertime("end")}>
+              {submitting === "overtime-end" ? <LoaderCircle className="attendance-spinner" size={18} /> : <CheckCircle2 size={18} />}
+              Kết thúc tăng ca
+            </button>
+          )}
+
+          {checkedOut && (
+            <div className="attendance-finished-state">
               <CheckCircle2 size={18} />
-            )}
-
-            {checkedIn
-              ? "Đã chấm công vào"
-              : "Chấm công vào"}
-          </button>
-
-          <button
-            type="button"
-            className="attendance-button check-out-button"
-            disabled={
-              loading ||
-              Boolean(submitting) ||
-              !checkedIn ||
-              checkedOut
-            }
-            onClick={() => handleAttendance("check-out")}
-          >
-            {submitting === "check-out" ? (
-              <LoaderCircle
-                className="attendance-spinner"
-                size={18}
-              />
-            ) : (
-              <Clock size={18} />
-            )}
-
-            {checkedOut
-              ? "Đã chấm công ra"
-              : "Chấm công ra"}
-          </button>
+              {overtimeStatus === "completed"
+                ? `Đã hoàn tất chấm công và tăng ca (${overtimeMinutes} phút)`
+                : overtimeStatus === "auto_closed"
+                ? "Hệ thống đã tự động kết thúc chấm công"
+                : "Đã hoàn tất chấm công hôm nay"}
+            </div>
+          )}
         </div>
 
         {loading && (
@@ -527,6 +660,7 @@ const goToPage = (page) => {
                 <th>GIỜ RA</th>
                 <th>ĐI MUỘN</th>
                 <th>VỀ SỚM</th>
+                <th>TĂNG CA</th>
                 <th>TRẠNG THÁI</th>
               </tr>
             </thead>
@@ -534,7 +668,7 @@ const goToPage = (page) => {
             <tbody>
               {history.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="attendance-empty">
+                  <td colSpan="7" className="attendance-empty">
                     <CalendarDays size={25} />
                     <p>
                       {loading
@@ -562,14 +696,22 @@ const goToPage = (page) => {
 
                   const status = !hasCheckIn
                     ? "Chưa chấm công"
+                    : item.overtimeStatus === "auto_closed"
+                    ? "Tự động kết thúc"
+                    : item.overtimeStatus === "completed"
+                    ? "Đã tăng ca"
                     : !hasCheckOut
-                    ? "Đang làm việc"
+                    ? item.overtimeStatus === "active" ? "Đang tăng ca" : "Đang làm việc"
                     : late > 0
                     ? "Đi muộn"
                     : "Đúng giờ";
 
                   const statusClass = !hasCheckIn
                     ? "none"
+                    : item.overtimeStatus === "auto_closed"
+                    ? "auto"
+                    : item.overtimeStatus === "completed"
+                    ? "overtime"
                     : !hasCheckOut
                     ? "working"
                     : late > 0
@@ -591,6 +733,12 @@ const goToPage = (page) => {
                         </span>
                       </td>
                       <td>{early} phút</td>
+                      <td>
+                        {item.overtimeStatus === "completed"
+                          ? `${Number(item.overtimeMinutes || 0)} phút`
+                          : item.overtimeStatus === "active" ? "Đang tăng ca"
+                          : item.overtimeStatus === "auto_closed" ? "Không tăng ca" : "--"}
+                      </td>
                       <td>
                         <span
                           className={`attendance-status ${statusClass}`}
@@ -636,14 +784,22 @@ const goToPage = (page) => {
 
               const status = !hasCheckIn
                 ? "Chưa chấm công"
+                : item.overtimeStatus === "auto_closed"
+                ? "Tự động kết thúc"
+                : item.overtimeStatus === "completed"
+                ? "Đã tăng ca"
                 : !hasCheckOut
-                ? "Đang làm việc"
+                ? item.overtimeStatus === "active" ? "Đang tăng ca" : "Đang làm việc"
                 : late > 0
                 ? "Đi muộn"
                 : "Đúng giờ";
 
               const statusClass = !hasCheckIn
                 ? "none"
+                : item.overtimeStatus === "auto_closed"
+                ? "auto"
+                : item.overtimeStatus === "completed"
+                ? "overtime"
                 : !hasCheckOut
                 ? "working"
                 : late > 0
@@ -693,6 +849,15 @@ const goToPage = (page) => {
                     <div className="attendance-mobile-detail">
                       <span>Về sớm</span>
                       <strong>{early} phút</strong>
+                    </div>
+                    <div className="attendance-mobile-detail">
+                      <span>Tăng ca</span>
+                      <strong>
+                        {item.overtimeStatus === "completed"
+                          ? `${Number(item.overtimeMinutes || 0)} phút`
+                          : item.overtimeStatus === "active" ? "Đang tăng ca"
+                          : item.overtimeStatus === "auto_closed" ? "Không tăng ca" : "--"}
+                      </strong>
                     </div>
                   </div>
                 </article>

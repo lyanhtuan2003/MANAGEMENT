@@ -41,6 +41,40 @@ const getStoredLateMinutes = (record) =>
 const getStoredEarlyLeaveMinutes = (record) =>
   Math.max(0, Number(record?.earlyLeaveMinutes || 0));
 
+const WEEK_DAYS = [
+  { dayOfWeek: 1, label: "Thứ 2" },
+  { dayOfWeek: 2, label: "Thứ 3" },
+  { dayOfWeek: 3, label: "Thứ 4" },
+  { dayOfWeek: 4, label: "Thứ 5" },
+  { dayOfWeek: 5, label: "Thứ 6" },
+  { dayOfWeek: 6, label: "Thứ 7" },
+  { dayOfWeek: 7, label: "Chủ nhật" },
+];
+
+const DEFAULT_WEEKLY_SCHEDULE = [
+  ...WEEK_DAYS.map(({ dayOfWeek }) => ({
+    dayOfWeek,
+    enabled: true,
+    startTime: "09:30",
+    endTime: dayOfWeek <= 5 ? "17:30" : "12:30",
+  })),
+];
+
+const normalizeWeeklySchedule = (schedule = []) =>
+  WEEK_DAYS.map(({ dayOfWeek }) => {
+    const saved = schedule.find(
+      (item) => Number(item.dayOfWeek) === dayOfWeek
+    );
+    const fallback = DEFAULT_WEEKLY_SCHEDULE[dayOfWeek - 1];
+
+    return {
+      dayOfWeek,
+      enabled: saved?.enabled ?? fallback.enabled,
+      startTime: saved?.startTime || fallback.startTime,
+      endTime: saved?.endTime || fallback.endTime,
+    };
+  });
+
 function StatCard({ icon: Icon, title, value, color, note }) {
   return (
     <div className="manager-stat-card">
@@ -102,10 +136,10 @@ export default function ManagerAttendance() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
 
-  const [scheduleForm, setScheduleForm] = useState({
-    startTime: "08:30",
-    endTime: "17:30",
-  });
+  const [scheduleForm, setScheduleForm] = useState(
+    DEFAULT_WEEKLY_SCHEDULE
+  );
+
   const [savingSchedule, setSavingSchedule] = useState(false);
 
   // GỌI API
@@ -130,7 +164,7 @@ export default function ManagerAttendance() {
     if (response.status === 401 || response.status === 403) {
       throw new Error(
         result.message ||
-          "Phiên đăng nhập hết hạn hoặc bạn không có quyền truy cập."
+        "Phiên đăng nhập hết hạn hoặc bạn không có quyền truy cập."
       );
     }
 
@@ -340,28 +374,46 @@ export default function ManagerAttendance() {
   }, [currentPage, safeCurrentPage]);
 
   // MỞ CÀI ĐẶT GIỜ LÀM VIỆC
-  const openScheduleModal = () => {
+  const openScheduleModal = async () => {
     setError("");
     setMessage("");
-    setScheduleForm({
-      startTime: data.schedule.startTime || "08:30",
-      endTime: data.schedule.endTime || "17:30",
-    });
-    setShowSchedule(true);
+    setSavingSchedule(true);
+
+    try {
+      const result = await request("/attendance/schedule");
+
+      setScheduleForm(
+        normalizeWeeklySchedule(result.weeklySchedule || [])
+      );
+
+      setShowSchedule(true);
+    } catch (err) {
+      setError(err.message || "Không thể tải lịch làm việc.");
+    } finally {
+      setSavingSchedule(false);
+    }
   };
 
   // LƯU GIỜ LÀM VIỆC
   const handleSaveSchedule = async (event) => {
     event.preventDefault();
 
-    if (!scheduleForm.startTime || !scheduleForm.endTime) {
-      setError("Vui lòng nhập đầy đủ giờ bắt đầu và giờ kết thúc.");
-      return;
-    }
+    for (const item of scheduleForm) {
+      if (!item.enabled) continue;
 
-    if (scheduleForm.startTime >= scheduleForm.endTime) {
-      setError("Giờ kết thúc phải lớn hơn giờ bắt đầu.");
-      return;
+      if (!item.startTime || !item.endTime) {
+        setError("Vui lòng nhập đầy đủ giờ làm việc.");
+        return;
+      }
+
+      if (item.startTime >= item.endTime) {
+        const day = WEEK_DAYS.find(
+          (d) => d.dayOfWeek === item.dayOfWeek
+        );
+
+        setError(`${day?.label}: Giờ kết thúc phải lớn hơn giờ bắt đầu.`);
+        return;
+      }
     }
 
     setSavingSchedule(true);
@@ -371,33 +423,55 @@ export default function ManagerAttendance() {
     try {
       const result = await request("/attendance/schedule", {
         method: "PUT",
-        body: JSON.stringify(scheduleForm),
+        body: JSON.stringify({
+          weeklySchedule: scheduleForm,
+        }),
       });
 
-      const nextSchedule = result.schedule || scheduleForm;
+      const nextSchedule = normalizeWeeklySchedule(
+        result.weeklySchedule || scheduleForm
+      );
 
-      setData((previous) => ({
-        ...previous,
-        schedule: nextSchedule,
-      }));
-
-      setScheduleForm({
-        startTime: nextSchedule.startTime,
-        endTime: nextSchedule.endTime,
-      });
-
+      setScheduleForm(nextSchedule);
       setShowSchedule(false);
 
       setMessage(
-        `Cập nhật giờ làm việc thành công: ${nextSchedule.startTime} - ${nextSchedule.endTime}. Đã gửi thông báo cho ${result.notificationCount || 0} nhân viên. Lịch sử chấm công cũ được giữ nguyên.`
+        `Đã cập nhật lịch làm việc thành công. Đã gửi thông báo cho ${result.notificationCount || 0} nhân viên. Lịch sử chấm công cũ được giữ nguyên.`
       );
 
       await loadAttendance(false);
     } catch (err) {
-      setError(err.message || "Không thể cập nhật giờ làm việc.");
+      setError(err.message || "Không thể cập nhật lịch làm việc.");
     } finally {
       setSavingSchedule(false);
     }
+  };
+
+  const updateDaySchedule = (dayOfWeek, changes) => {
+    setScheduleForm((previous) =>
+      previous.map((item) =>
+        item.dayOfWeek === dayOfWeek
+          ? { ...item, ...changes }
+          : item
+      )
+    );
+  };
+
+  const copyScheduleToAllDays = (sourceDay) => {
+    const source = scheduleForm.find(
+      (item) => item.dayOfWeek === sourceDay
+    );
+
+    if (!source) return;
+
+    setScheduleForm((previous) =>
+      previous.map((item) => ({
+        ...item,
+        enabled: source.enabled,
+        startTime: source.startTime,
+        endTime: source.endTime,
+      }))
+    );
   };
 
   const totalEmployees =
@@ -511,9 +585,8 @@ export default function ManagerAttendance() {
           <StatCard
             icon={Clock}
             title="Giờ làm việc"
-            value={`${data.schedule.startTime || "--:--"} - ${
-              data.schedule.endTime || "--:--"
-            }`}
+            value={`${data.schedule.startTime || "--:--"} - ${data.schedule.endTime || "--:--"
+              }`}
             color="purple"
             note="Khung giờ hiện tại"
           />
@@ -627,13 +700,12 @@ export default function ManagerAttendance() {
                         <td>
                           <div className="attendance-status-actions">
                             <span
-                              className={`status-badge ${
-                                record?.checkIn
-                                  ? record?.checkOut
-                                    ? "approved"
-                                    : "pending"
+                              className={`status-badge ${record?.checkIn
+                                ? record?.checkOut
+                                  ? "approved"
                                   : "pending"
-                              }`}
+                                : "pending"
+                                }`}
                             >
                               {record?.checkIn
                                 ? record?.checkOut
@@ -689,9 +761,8 @@ export default function ManagerAttendance() {
                     <button
                       key={page}
                       type="button"
-                      className={`payroll-page-number ${
-                        safeCurrentPage === page ? "active" : ""
-                      }`}
+                      className={`payroll-page-number ${safeCurrentPage === page ? "active" : ""
+                        }`}
                       onClick={() => goToPage(page)}
                     >
                       {page}
@@ -1003,13 +1074,12 @@ export default function ManagerAttendance() {
 
                         <td>
                           <span
-                            className={`status-badge ${
-                              record.checkIn
-                                ? record.checkOut
-                                  ? "approved"
-                                  : "pending"
-                                : "rejected"
-                            }`}
+                            className={`status-badge ${record.checkIn
+                              ? record.checkOut
+                                ? "approved"
+                                : "pending"
+                              : "rejected"
+                              }`}
                           >
                             {record.checkIn
                               ? record.checkOut
@@ -1053,57 +1123,113 @@ export default function ManagerAttendance() {
             }
           }}
         >
-          <form className="manager-modal" onSubmit={handleSaveSchedule}>
+          <form
+            className="manager-modal attendance-schedule-modal"
+            onSubmit={handleSaveSchedule}
+          >
             <div className="manager-modal-heading">
               <div>
-                <h3>Cài đặt giờ làm việc</h3>
+                <h3>Cài đặt lịch làm việc</h3>
                 <p>
-                  Giờ làm mới chỉ áp dụng cho các lượt chấm công phát sinh sau
-                  khi lưu. Lịch sử cũ được giữ nguyên. Nhân viên sẽ nhận được
-                  thông báo về thay đổi này.
+                  Thiết lập giờ làm việc riêng cho từng ngày trong tuần.
+                  Lịch mới áp dụng cho các lượt chấm công phát sinh sau khi lưu.
                 </p>
               </div>
-
               <button
                 type="button"
                 className="manager-icon-button"
                 onClick={() => setShowSchedule(false)}
-                aria-label="Đóng"
                 disabled={savingSchedule}
+                aria-label="Đóng"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <label className="manager-form-field">
-              <span>Giờ bắt đầu</span>
-              <input
-                type="time"
-                value={scheduleForm.startTime}
-                onChange={(event) =>
-                  setScheduleForm((previous) => ({
-                    ...previous,
-                    startTime: event.target.value,
-                  }))
-                }
-                required
-              />
-            </label>
+            <div className="attendance-schedule-list">
+              {WEEK_DAYS.map((day) => {
+                const item = scheduleForm.find(
+                  (schedule) => schedule.dayOfWeek === day.dayOfWeek
+                );
 
-            <label className="manager-form-field">
-              <span>Giờ kết thúc</span>
-              <input
-                type="time"
-                value={scheduleForm.endTime}
-                onChange={(event) =>
-                  setScheduleForm((previous) => ({
-                    ...previous,
-                    endTime: event.target.value,
-                  }))
-                }
-                required
-              />
-            </label>
+                if (!item) return null;
+
+                return (
+                  <div
+                    className={`attendance-schedule-row ${item.enabled ? "is-enabled" : "is-disabled"
+                      }`}
+                    key={day.dayOfWeek}
+                  >
+                    <div className="attendance-schedule-day">
+                      <label className="attendance-schedule-switch">
+                        <input
+                          type="checkbox"
+                          checked={item.enabled}
+                          onChange={(event) =>
+                            updateDaySchedule(day.dayOfWeek, {
+                              enabled: event.target.checked,
+                            })
+                          }
+                        />
+                        <span className="attendance-switch-slider" />
+                      </label>
+                      <strong>{day.label}</strong>
+                    </div>
+
+                    <div className="attendance-schedule-times">
+                      <label>
+                        <span>Bắt đầu</span>
+                        <input
+                          type="time"
+                          value={item.startTime}
+                          disabled={!item.enabled}
+                          onChange={(event) =>
+                            updateDaySchedule(day.dayOfWeek, {
+                              startTime: event.target.value,
+                            })
+                          }
+                          required={item.enabled}
+                        />
+                      </label>
+
+                      <span className="attendance-schedule-separator">–</span>
+
+                      <label>
+                        <span>Kết thúc</span>
+                        <input
+                          type="time"
+                          value={item.endTime}
+                          disabled={!item.enabled}
+                          onChange={(event) =>
+                            updateDaySchedule(day.dayOfWeek, {
+                              endTime: event.target.value,
+                            })
+                          }
+                          required={item.enabled}
+                        />
+                      </label>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="attendance-copy-time"
+                      title="Sao chép khung giờ ngày này sang tất cả các ngày"
+                      onClick={() => copyScheduleToAllDays(day.dayOfWeek)}
+                    >
+                      Sao chép
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="attendance-schedule-note">
+              <Clock size={16} />
+              <span>
+                Tắt công tắc nếu ngày đó không làm việc. Ngày nghỉ sẽ không
+                được phép chấm công.
+              </span>
+            </div>
 
             <div className="manager-modal-actions">
               <button
@@ -1121,12 +1247,13 @@ export default function ManagerAttendance() {
                 disabled={savingSchedule}
               >
                 <Save size={16} />
-                {savingSchedule ? "Đang lưu..." : "Lưu thay đổi"}
+                {savingSchedule ? "Đang lưu..." : "Lưu lịch làm việc"}
               </button>
             </div>
           </form>
         </div>
       )}
+
     </section>
   );
 }

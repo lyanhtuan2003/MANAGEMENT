@@ -3,10 +3,7 @@ import mongoose from "mongoose";
 
 const attendanceSchema = new mongoose.Schema(
   {
-    // =====================================
     // THÔNG TIN NHÂN VIÊN
-    // =====================================
-
     employeeId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -32,21 +29,14 @@ const attendanceSchema = new mongoose.Schema(
       trim: true,
     },
 
-    // =====================================
     // NGÀY CHẤM CÔNG
-    // =====================================
-
     date: {
       type: String,
       required: true,
       trim: true,
     },
 
-    // =====================================
-    // GIỜ LÀM VIỆC ĐƯỢC ÁP DỤNG
-    // LƯU CỐ ĐỊNH TẠI THỜI ĐIỂM CHẤM CÔNG
-    // =====================================
-
+    // LỊCH LÀM VIỆC ĐƯỢC CHỤP TẠI THỜI ĐIỂM CHẤM CÔNG
     scheduledStartTime: {
       type: String,
       default: "",
@@ -59,10 +49,7 @@ const attendanceSchema = new mongoose.Schema(
       trim: true,
     },
 
-    // =====================================
-    // THỜI GIAN CHẤM CÔNG
-    // =====================================
-
+    // CHẤM CÔNG
     checkIn: {
       type: String,
       default: "",
@@ -85,12 +72,7 @@ const attendanceSchema = new mongoose.Schema(
       default: null,
     },
 
-    // =====================================
-    // KẾT QUẢ ĐI MUỘN / VỀ SỚM
-    // LƯU KẾT QUẢ, KHÔNG TỰ TÍNH LẠI
-    // KHI QUẢN LÝ ĐỔI LỊCH
-    // =====================================
-
+    // ĐI MUỘN / VỀ SỚM
     lateMinutes: {
       type: Number,
       default: 0,
@@ -104,9 +86,54 @@ const attendanceSchema = new mongoose.Schema(
     },
 
     // =====================================
-    // GHI CHÚ
+    // QUẢN LÝ THỜI GIAN CHỜ TĂNG CA
     // =====================================
 
+    // Thời điểm kết thúc 5 phút chờ sau giờ làm
+    overtimeGraceEndsAt: {
+      type: Date,
+      default: null,
+    },
+
+    // Trạng thái tăng ca
+    overtimeStatus: {
+      type: String,
+      enum: [
+        "not_started",
+        "active",
+        "completed",
+        "auto_closed",
+      ],
+      default: "not_started",
+    },
+
+    // Thời điểm nhân viên bắt đầu tăng ca
+    overtimeStartedAt: {
+      type: Date,
+      default: null,
+    },
+
+    // Thời điểm nhân viên kết thúc tăng ca
+    overtimeEndedAt: {
+      type: Date,
+      default: null,
+    },
+
+    // Tổng số phút tăng ca được ghi nhận
+    overtimeMinutes: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    // Nguồn chốt giờ ra
+    checkoutType: {
+      type: String,
+      enum: ["manual", "auto", null],
+      default: null,
+    },
+
+    // GHI CHÚ
     note: {
       type: String,
       default: "",
@@ -118,11 +145,7 @@ const attendanceSchema = new mongoose.Schema(
   }
 );
 
-// =====================================
-// INDEX
-// MỖI NHÂN VIÊN CHỈ CÓ 1 BẢN GHI / NGÀY
-// =====================================
-
+// Mỗi nhân viên chỉ có một bản ghi mỗi ngày
 attendanceSchema.index(
   {
     employeeId: 1,
@@ -133,17 +156,17 @@ attendanceSchema.index(
   }
 );
 
-// =====================================
-// INDEX HỖ TRỢ TRUY VẤN THEO THÁNG
-// =====================================
-
+// Hỗ trợ truy vấn theo ngày
 attendanceSchema.index({
   date: 1,
 });
 
-// =====================================
-// MODEL
-// =====================================
+// Hỗ trợ tìm các ca cần tự động chốt
+attendanceSchema.index({
+  checkOutAt: 1,
+  overtimeStatus: 1,
+  overtimeGraceEndsAt: 1,
+});
 
 const Attendance = mongoose.model(
   "Attendance",

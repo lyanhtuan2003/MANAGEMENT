@@ -1987,3 +1987,239 @@ form.manager-modal {
     padding: 8px 9px !important;
   }
 }
+
+/* =====================================================
+   WEEKLY ATTENDANCE SCHEDULE
+===================================================== */
+
+.manager-modal.attendance-schedule-modal {
+  flex: 0 1 760px;
+  max-width: 760px;
+  width: 100%;
+}
+
+.attendance-schedule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.attendance-schedule-row {
+  display: grid;
+  grid-template-columns: 125px minmax(0, 1fr) 75px;
+  align-items: center;
+  gap: 14px;
+  padding: 13px;
+  border: 1px solid #e8eaf2;
+  border-radius: 11px;
+  background: #fff;
+  transition: 0.2s ease;
+}
+
+.attendance-schedule-row.is-enabled {
+  border-color: #e1e3fa;
+  background: #fafaff;
+}
+
+.attendance-schedule-row.is-disabled {
+  background: #f7f8fa;
+}
+
+.attendance-schedule-day {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.attendance-schedule-day strong {
+  color: #30364d;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.attendance-schedule-switch {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 21px;
+  margin: 0;
+}
+
+.attendance-schedule-switch input {
+  width: 0;
+  height: 0;
+  opacity: 0;
+}
+
+.attendance-switch-slider {
+  position: absolute;
+  inset: 0;
+  border-radius: 30px;
+  background: #cbd0dc;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.attendance-switch-slider::before {
+  position: absolute;
+  content: "";
+  width: 15px;
+  height: 15px;
+  left: 3px;
+  top: 3px;
+  border-radius: 50%;
+  background: #fff;
+  transition: 0.2s;
+}
+
+.attendance-schedule-switch input:checked + .attendance-switch-slider {
+  background: #6256df;
+}
+
+.attendance-schedule-switch input:checked + .attendance-switch-slider::before {
+  transform: translateX(17px);
+}
+
+.attendance-schedule-switch input:focus-visible + .attendance-switch-slider {
+  outline: 3px solid rgba(98, 86, 223, 0.2);
+}
+
+.attendance-schedule-times {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15px minmax(0, 1fr);
+  align-items: end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.attendance-schedule-times label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+
+.attendance-schedule-times label span {
+  color: #9298aa;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.attendance-schedule-times input {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 8px;
+  border: 1px solid #e5e7ef;
+  border-radius: 7px;
+  background: #fff;
+  color: #30364d;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.attendance-schedule-times input:focus {
+  outline: none;
+  border-color: #6256df;
+  box-shadow: 0 0 0 3px rgba(98, 86, 223, 0.08);
+}
+
+.attendance-schedule-times input:disabled {
+  background: #f0f1f4;
+  color: #a4a9b7;
+  cursor: not-allowed;
+}
+
+.attendance-schedule-separator {
+  align-self: center;
+  margin-top: 15px;
+  color: #a0a5b3;
+  text-align: center;
+}
+
+.attendance-copy-time {
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid #e3e4f3;
+  border-radius: 7px;
+  background: #fff;
+  color: #6256df;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.attendance-copy-time:hover {
+  background: #f2f0ff;
+  border-color: #6256df;
+}
+
+.attendance-schedule-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 9px;
+  background: #f4f6ff;
+  color: #68718c;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.attendance-schedule-note svg {
+  flex: 0 0 16px;
+  margin-top: 1px;
+  color: #6256df;
+}
+
+@media (max-width: 600px) {
+  .manager-modal.attendance-schedule-modal {
+    flex-basis: 100%;
+    max-width: 100%;
+    padding: 16px;
+  }
+
+  .attendance-schedule-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .attendance-schedule-day {
+    justify-content: flex-start;
+  }
+
+  .attendance-schedule-times {
+    grid-template-columns: minmax(0, 1fr) 15px minmax(0, 1fr);
+  }
+
+  .attendance-copy-time {
+    width: 100%;
+    min-height: 36px;
+  }
+
+  .attendance-schedule-times input {
+    height: 42px;
+  }
+}
+
+@media (max-width: 360px) {
+  .manager-modal.attendance-schedule-modal {
+    padding: 12px;
+  }
+
+  .attendance-schedule-row {
+    padding: 10px;
+  }
+
+  .attendance-schedule-times {
+    gap: 5px;
+  }
+}

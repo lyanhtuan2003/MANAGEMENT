@@ -6,11 +6,6 @@ import Notification from "../models/Notification.js";
 
 const TIME_ZONE = "Asia/Ho_Chi_Minh";
 
-const DEFAULT_SCHEDULE = {
-  startTime: "08:30",
-  endTime: "17:30",
-};
-
 const STAFF_ROLES = ["employee", "accountant"];
 
 // =====================================================
@@ -65,6 +60,38 @@ const toMinutes = (time) => {
   return hour * 60 + minute;
 };
 
+const OVERTIME_GRACE_MINUTES = 5;
+
+// Chuyển ngày + giờ Việt Nam thành Date UTC chính xác.
+// Việt Nam sử dụng UTC+7.
+const vietnamDateTimeToDate = (date, time) => {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error("Ngày không hợp lệ.");
+  }
+
+  const minutes = toMinutes(time);
+
+  if (minutes === null) {
+    throw new Error("Giờ không hợp lệ.");
+  }
+
+  const [year, month, day] = date.split("-").map(Number);
+  const hour = Math.floor(minutes / 60);
+  const minute = minutes % 60;
+
+  return new Date(
+    Date.UTC(year, month - 1, day, hour - 7, minute)
+  );
+};
+
+const getOvertimeGraceEnd = (date, endTime) => {
+  const endAt = vietnamDateTimeToDate(date, endTime);
+
+  return new Date(
+    endAt.getTime() + OVERTIME_GRACE_MINUTES * 60 * 1000
+  );
+};
+
 // =====================================================
 // TÍNH ĐI MUỘN
 // =====================================================
@@ -99,10 +126,24 @@ const calculateEarlyLeave = (checkOut, endTime) => {
 // LẤY LỊCH LÀM VIỆC HIỆN TẠI
 // =====================================================
 
-const getSchedule = async () => {
-  let setting = await AttendanceSetting.findOne({
-    key: "workSchedule",
-  });
+
+const DEFAULT_WEEKLY_SCHEDULE = [
+  { dayOfWeek: 1, enabled: true, startTime: "09:30", endTime: "17:30" },
+  { dayOfWeek: 2, enabled: true, startTime: "09:30", endTime: "17:30" },
+  { dayOfWeek: 3, enabled: true, startTime: "09:30", endTime: "17:30" },
+  { dayOfWeek: 4, enabled: true, startTime: "09:30", endTime: "17:30" },
+  { dayOfWeek: 5, enabled: true, startTime: "09:30", endTime: "17:30" },
+  { dayOfWeek: 6, enabled: true, startTime: "09:30", endTime: "12:30" },
+  { dayOfWeek: 7, enabled: true, startTime: "09:30", endTime: "12:30" },
+];
+
+const DEFAULT_SCHEDULE = {
+  startTime: "09:30",
+  endTime: "17:30",
+};
+
+const getSchedule = async (date = getVietnamDateTime().date) => {
+  let setting = await AttendanceSetting.findOne({ key: "workSchedule" });
 
   if (!setting) {
     setting = await AttendanceSetting.findOneAndUpdate(
@@ -111,21 +152,50 @@ const getSchedule = async () => {
         $setOnInsert: {
           key: "workSchedule",
           ...DEFAULT_SCHEDULE,
+          weeklySchedule: DEFAULT_WEEKLY_SCHEDULE,
         },
       },
-      {
-        new: true,
-        upsert: true,
-        setDefaultsOnInsert: true,
-      }
+      { new: true, upsert: true, setDefaultsOnInsert: true }
     );
   }
 
+  // Nếu dữ liệu cũ chưa có lịch theo tuần, khởi tạo lịch mặc định.
+  let weeklySchedule = setting.weeklySchedule?.length
+    ? setting.weeklySchedule
+    : DEFAULT_WEEKLY_SCHEDULE;
+
+  if (!setting.weeklySchedule?.length) {
+    setting.weeklySchedule = DEFAULT_WEEKLY_SCHEDULE;
+    await setting.save();
+  }
+
+  // Tính thứ theo ngày Việt Nam, tránh lệch múi giờ máy chủ.
+  const [year, month, day] = date.split("-").map(Number);
+  const utcDay = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  const dayOfWeek = utcDay === 0 ? 7 : utcDay;
+
+  const daySchedule = weeklySchedule.find(
+    (item) => Number(item.dayOfWeek) === dayOfWeek
+  );
+
+  if (!daySchedule || !daySchedule.enabled) {
+    return {
+      ...DEFAULT_SCHEDULE,
+      enabled: false,
+      dayOfWeek,
+      isWorkingDay: false,
+    };
+  }
+
   return {
-    startTime: setting.startTime || DEFAULT_SCHEDULE.startTime,
-    endTime: setting.endTime || DEFAULT_SCHEDULE.endTime,
+    startTime: daySchedule.startTime,
+    endTime: daySchedule.endTime,
+    enabled: true,
+    dayOfWeek,
+    isWorkingDay: true,
   };
 };
+
 
 // =====================================================
 // KIỂM TRA THÁNG
@@ -199,7 +269,7 @@ export const getMyAttendance = async (req, res) => {
     }
 
     const [schedule, records, todayRecord] = await Promise.all([
-      getSchedule(),
+      getSchedule(currentDate),
 
       Attendance.find({
         employeeId: req.user._id,
@@ -235,12 +305,20 @@ export const getMyAttendance = async (req, res) => {
 // POST /api/attendance/check-in
 // =====================================================
 
+
 export const checkIn = async (req, res) => {
   try {
     if (!ensureEmployeeCanAttend(req.user, res)) return;
 
     const now = getVietnamDateTime();
-    const schedule = await getSchedule();
+    const schedule = await getSchedule(now.date);
+
+    if (!schedule.isWorkingDay) {
+      return res.status(400).json({
+        success: false,
+        message: "Hôm nay không nằm trong lịch làm việc.",
+      });
+    }
 
     let record = await Attendance.findOne({
       employeeId: req.user._id,
@@ -259,28 +337,58 @@ export const checkIn = async (req, res) => {
       schedule.startTime
     );
 
-   if (record) {
-        record.checkIn = now.time;
-        record.checkInAt = now.timestamp;
-        record.lateMinutes = lateMinutes;
+    // Tính thời điểm kết thúc 5 phút chờ sau giờ làm.
+    const overtimeGraceEndsAt = getOvertimeGraceEnd(
+      now.date,
+      schedule.endTime
+    );
 
-        // Lưu giờ làm việc áp dụng tại thời điểm chấm công
-        record.scheduledStartTime = schedule.startTime;
-        record.scheduledEndTime = schedule.endTime;
+    if (record) {
+      // Cập nhật bản ghi đã tồn tại nhưng chưa chấm công vào.
+      record.checkIn = now.time;
+      record.checkInAt = now.timestamp;
+      record.lateMinutes = lateMinutes;
+      record.earlyLeaveMinutes = 0;
 
-        Object.assign(record, employeeSnapshot(req.user));
+      // Lưu lịch làm việc tại thời điểm chấm công.
+      record.scheduledStartTime = schedule.startTime;
+      record.scheduledEndTime = schedule.endTime;
 
-        await record.save();
-      } else {
+      // Khởi tạo trạng thái tăng ca.
+      record.overtimeGraceEndsAt = overtimeGraceEndsAt;
+      record.overtimeStatus = "not_started";
+      record.overtimeStartedAt = null;
+      record.overtimeEndedAt = null;
+      record.overtimeMinutes = 0;
+      record.checkoutType = null;
+
+      Object.assign(record, employeeSnapshot(req.user));
+
+      await record.save();
+    } else {
+      // Tạo bản ghi chấm công mới.
       record = await Attendance.create({
         ...employeeSnapshot(req.user),
+
         date: now.date,
+
         checkIn: now.time,
         checkInAt: now.timestamp,
+
         scheduledStartTime: schedule.startTime,
         scheduledEndTime: schedule.endTime,
+
         lateMinutes,
         earlyLeaveMinutes: 0,
+
+        // Thông tin thời gian chờ tăng ca.
+        overtimeGraceEndsAt,
+        overtimeStatus: "not_started",
+        overtimeStartedAt: null,
+        overtimeEndedAt: null,
+        overtimeMinutes: 0,
+
+        checkoutType: null,
       });
     }
 
@@ -290,6 +398,7 @@ export const checkIn = async (req, res) => {
         lateMinutes > 0
           ? `Chấm công vào thành công. Bạn đi muộn ${lateMinutes} phút.`
           : "Chấm công vào thành công.",
+
       record,
     });
   } catch (error) {
@@ -308,6 +417,7 @@ export const checkIn = async (req, res) => {
     });
   }
 };
+
 
 // =====================================================
 // 3. NHÂN VIÊN VÀ KẾ TOÁN CHẤM CÔNG RA
@@ -335,29 +445,75 @@ export const checkOut = async (req, res) => {
     if (record.checkOut) {
       return res.status(409).json({
         success: false,
-        message: "Bạn đã chấm công ra hôm nay.",
+        message: "Bạn đã kết thúc chấm công hôm nay.",
       });
     }
 
-    const schedule = await getSchedule();
+    // Nếu đã bắt đầu tăng ca, phải dùng chức năng kết thúc tăng ca.
+    if (record.overtimeStatus === "active") {
+      return res.status(409).json({
+        success: false,
+        message: "Bạn đang trong thời gian tăng ca. Vui lòng chọn Kết thúc tăng ca.",
+      });
+    }
 
-    record.checkOut = now.time;
-    record.checkOutAt = now.timestamp;
+    const scheduledEndTime =
+      record.scheduledEndTime ||
+      (await getSchedule(now.date)).endTime;
 
-    record.earlyLeaveMinutes = calculateEarlyLeave(
-      now.time,
-      schedule.endTime
+    const scheduledEndAt = vietnamDateTimeToDate(
+      record.date,
+      scheduledEndTime
     );
 
-    await record.save();
+    // Từ đúng giờ kết thúc ca trở đi, không cho chấm công ra thông thường.
+    // Nhân viên phải bắt đầu tăng ca trong 5 phút chờ.
+    if (now.timestamp.getTime() >= scheduledEndAt.getTime()) {
+      return res.status(403).json({
+        success: false,
+        message:
+          "Đã đến giờ kết thúc ca. Bạn không thể chấm công ra thông thường. Vui lòng chọn Bắt đầu tăng ca trong 5 phút chờ.",
+      });
+    }
+
+    const earlyLeaveMinutes = calculateEarlyLeave(
+      now.time,
+      scheduledEndTime
+    );
+
+    // Cập nhật có điều kiện để tránh hai thao tác chấm công cùng lúc.
+    const updatedRecord = await Attendance.findOneAndUpdate(
+      {
+        _id: record._id,
+        checkOut: "",
+        overtimeStatus: "not_started",
+      },
+      {
+        $set: {
+          checkOut: now.time,
+          checkOutAt: now.timestamp,
+          earlyLeaveMinutes,
+          checkoutType: "manual",
+        },
+      },
+      { new: true }
+    );
+
+    if (!updatedRecord) {
+      return res.status(409).json({
+        success: false,
+        message:
+          "Không thể chấm công ra. Trạng thái chấm công đã thay đổi, vui lòng tải lại dữ liệu.",
+      });
+    }
 
     return res.status(200).json({
       success: true,
       message:
-        record.earlyLeaveMinutes > 0
-          ? `Chấm công ra thành công. Bạn về sớm ${record.earlyLeaveMinutes} phút.`
+        earlyLeaveMinutes > 0
+          ? `Chấm công ra thành công. Bạn về sớm ${earlyLeaveMinutes} phút.`
           : "Chấm công ra thành công.",
-      record,
+      record: updatedRecord,
     });
   } catch (error) {
     console.error("Check out error:", error);
@@ -402,7 +558,7 @@ export const getManagerAttendance = async (req, res) => {
     }
 
     const [schedule, employees, records] = await Promise.all([
-      getSchedule(),
+      getSchedule(selectedDate),
 
       User.find({
         role: { $in: STAFF_ROLES },
@@ -479,38 +635,65 @@ export const getManagerAttendance = async (req, res) => {
 // PUT /api/attendance/schedule
 // =====================================================
 
+
 export const updateSchedule = async (req, res) => {
   try {
-    const { startTime, endTime } = req.body || {};
+    const { weeklySchedule } = req.body || {};
 
-    const start = toMinutes(startTime);
-    const end = toMinutes(endTime);
-
-    if (start === null || end === null) {
+    if (!Array.isArray(weeklySchedule) || weeklySchedule.length !== 7) {
       return res.status(400).json({
         success: false,
-        message:
-          "Vui lòng nhập giờ làm việc hợp lệ theo định dạng HH:mm.",
+        message: "Lịch làm việc phải có đầy đủ 7 ngày trong tuần.",
       });
     }
 
-    if (end <= start) {
-      return res.status(400).json({
-        success: false,
-        message: "Giờ kết thúc phải sau giờ bắt đầu.",
-      });
+    const seenDays = new Set();
+
+    for (const item of weeklySchedule) {
+      const day = Number(item.dayOfWeek);
+      const start = toMinutes(item.startTime);
+      const end = toMinutes(item.endTime);
+
+      if (day < 1 || day > 7 || seenDays.has(day)) {
+        return res.status(400).json({
+          success: false,
+          message: "Ngày trong tuần không hợp lệ hoặc bị trùng.",
+        });
+      }
+
+      seenDays.add(day);
+
+      if (typeof item.enabled !== "boolean") {
+        return res.status(400).json({
+          success: false,
+          message: "Trạng thái ngày làm việc không hợp lệ.",
+        });
+      }
+
+      if (item.enabled && (start === null || end === null || end <= start)) {
+        return res.status(400).json({
+          success: false,
+          message: `Khung giờ ngày thứ ${day} không hợp lệ.`,
+        });
+      }
     }
 
-    // Lưu lịch làm việc mới
+    const normalizedSchedule = weeklySchedule
+      .map((item) => ({
+        dayOfWeek: Number(item.dayOfWeek),
+        enabled: item.enabled,
+        startTime: item.startTime,
+        endTime: item.endTime,
+      }))
+      .sort((a, b) => a.dayOfWeek - b.dayOfWeek);
 
     const setting = await AttendanceSetting.findOneAndUpdate(
-      {
-        key: "workSchedule",
-      },
+      { key: "workSchedule" },
       {
         $set: {
-          startTime,
-          endTime,
+          weeklySchedule: normalizedSchedule,
+          startTime: normalizedSchedule[0].startTime,
+          endTime: normalizedSchedule[0].endTime,
         },
         $setOnInsert: {
           key: "workSchedule",
@@ -520,80 +703,75 @@ export const updateSchedule = async (req, res) => {
         new: true,
         upsert: true,
         runValidators: true,
-        setDefaultsOnInsert: true,
       }
     );
 
-    const newSchedule = {
-      startTime: setting.startTime,
-      endTime: setting.endTime,
-    };
-
-    // Gửi thông báo cho nhân viên và kế toán đang hoạt động
-
-    let notificationSent = false;
     let notificationCount = 0;
+    let notificationSent = false;
 
     try {
       const employees = await User.find({
-        role: {
-          $in: STAFF_ROLES,
-        },
+        role: { $in: STAFF_ROLES },
         isActive: true,
-        status: {
-          $ne: "resigned",
-        },
+        status: { $ne: "resigned" },
       }).select("_id");
 
       if (employees.length > 0) {
+        const dayNames = [
+          "Thứ 2",
+          "Thứ 3",
+          "Thứ 4",
+          "Thứ 5",
+          "Thứ 6",
+          "Thứ 7",
+          "Chủ nhật",
+        ];
+
+        const scheduleText = normalizedSchedule
+          .map((item) =>
+            item.enabled
+              ? `${dayNames[item.dayOfWeek - 1]}: ${item.startTime} - ${item.endTime}`
+              : `${dayNames[item.dayOfWeek - 1]}: Nghỉ`
+          )
+          .join("; ");
+
         const notifications = employees.map((employee) => ({
           recipient: employee._id,
           type: "work_schedule_updated",
-          title: "Thông báo thay đổi giờ làm việc",
-          message:
-            `Quản lý đã cập nhật khung giờ làm việc mới: ` +
-            `${newSchedule.startTime} - ${newSchedule.endTime}. ` +
-            `Khung giờ mới được áp dụng cho các lượt chấm công phát sinh sau khi cập nhật. ` +
-            `Lịch sử chấm công trước đó được giữ nguyên.`,
+          title: "Thông báo thay đổi lịch làm việc",
+          message: `Quản lý đã cập nhật lịch làm việc: ${scheduleText}. Lịch mới áp dụng cho các lượt chấm công phát sinh sau khi cập nhật. Lịch sử cũ được giữ nguyên.`,
           isRead: false,
         }));
 
-        const inserted = await Notification.insertMany(
-          notifications,
-          {
-            ordered: false,
-          }
-        );
+        const inserted = await Notification.insertMany(notifications, {
+          ordered: false,
+        });
 
         notificationCount = inserted.length;
       }
 
       notificationSent = true;
     } catch (notificationError) {
-      console.error(
-        "Send attendance schedule notifications error:",
-        notificationError
-      );
+      console.error("Send schedule notifications error:", notificationError);
     }
 
     return res.status(200).json({
       success: true,
+      message: "Cập nhật lịch làm việc thành công.",
       notificationSent,
       notificationCount,
-      message: notificationSent
-        ? "Cập nhật giờ làm việc thành công. Đã gửi thông báo cho nhân viên và kế toán."
-        : "Đã cập nhật giờ làm việc nhưng chưa gửi được thông báo.",
-      schedule: newSchedule,
+      weeklySchedule: setting.weeklySchedule,
     });
   } catch (error) {
     console.error("Update schedule error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Không thể cập nhật giờ làm việc.",
+      message: "Không thể cập nhật lịch làm việc.",
     });
   }
 };
+
 
 // =====================================================
 // 6. LẤY LỊCH LÀM VIỆC
@@ -602,11 +780,19 @@ export const updateSchedule = async (req, res) => {
 
 export const getWorkSchedule = async (req, res) => {
   try {
+    const setting = await AttendanceSetting.findOne({
+      key: "workSchedule",
+    });
+
     const schedule = await getSchedule();
 
     return res.status(200).json({
       success: true,
       schedule,
+      weeklySchedule:
+        setting?.weeklySchedule?.length
+          ? setting.weeklySchedule
+          : DEFAULT_WEEKLY_SCHEDULE,
     });
   } catch (error) {
     console.error("Get work schedule error:", error);
@@ -722,6 +908,227 @@ export const getManagerAttendanceHistory = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Không thể tải lịch sử chấm công.",
+    });
+  }
+};
+
+export const startOvertime = async (req, res) => {
+  try {
+    if (!ensureEmployeeCanAttend(req.user, res)) return;
+
+    const now = getVietnamDateTime();
+
+    const record = await Attendance.findOne({
+      employeeId: req.user._id,
+      date: now.date,
+    });
+
+    if (!record || !record.checkIn) {
+      return res.status(400).json({
+        success: false,
+        message: "Bạn chưa chấm công vào hôm nay.",
+      });
+    }
+
+    if (record.checkOut) {
+      return res.status(409).json({
+        success: false,
+        message: "Bản ghi chấm công đã kết thúc.",
+      });
+    }
+
+    const endAt = vietnamDateTimeToDate(
+      record.date,
+      record.scheduledEndTime
+    );
+
+    const graceEndAt =
+      record.overtimeGraceEndsAt ||
+      getOvertimeGraceEnd(record.date, record.scheduledEndTime);
+
+    const currentTime = now.timestamp;
+
+    if (currentTime < endAt || currentTime >= graceEndAt) {
+      return res.status(400).json({
+        success: false,
+        message: "Đã hết thời gian cho phép bắt đầu tăng ca.",
+      });
+    }
+
+    const updatedRecord = await Attendance.findOneAndUpdate(
+      {
+        _id: record._id,
+        checkOut: "",
+        overtimeStatus: "not_started",
+        overtimeGraceEndsAt: { $gt: currentTime },
+      },
+      {
+        $set: {
+          overtimeStatus: "active",
+          overtimeStartedAt: currentTime,
+          overtimeGraceEndsAt: graceEndAt,
+        },
+      },
+      { new: true }
+    );
+
+    if (!updatedRecord) {
+      return res.status(409).json({
+        success: false,
+        message: "Không thể bắt đầu tăng ca. Trạng thái chấm công đã thay đổi.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Đã bắt đầu tăng ca.",
+      record: updatedRecord,
+    });
+  } catch (error) {
+    console.error("Start overtime error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Không thể bắt đầu tăng ca.",
+    });
+  }
+};
+
+export const endOvertime = async (req, res) => {
+  try {
+    if (!ensureEmployeeCanAttend(req.user, res)) return;
+
+    const now = getVietnamDateTime();
+
+    const record = await Attendance.findOne({
+      employeeId: req.user._id,
+      date: now.date,
+    });
+
+    if (!record || !record.checkIn) {
+      return res.status(400).json({
+        success: false,
+        message: "Không tìm thấy bản ghi chấm công.",
+      });
+    }
+
+    if (
+      record.checkOut ||
+      record.overtimeStatus !== "active" ||
+      !record.overtimeStartedAt
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: "Bạn không có phiên tăng ca đang hoạt động.",
+      });
+    }
+
+    const overtimeMinutes = Math.max(
+      0,
+      Math.floor(
+        (now.timestamp.getTime() -
+          record.overtimeStartedAt.getTime()) /
+        60000
+      )
+    );
+
+    const updatedRecord = await Attendance.findOneAndUpdate(
+      {
+        _id: record._id,
+        checkOut: "",
+        overtimeStatus: "active",
+      },
+      {
+        $set: {
+          checkOut: now.time,
+          checkOutAt: now.timestamp,
+          overtimeEndedAt: now.timestamp,
+          overtimeMinutes,
+          overtimeStatus: "completed",
+          checkoutType: "manual",
+          earlyLeaveMinutes: 0,
+        },
+      },
+      { new: true }
+    );
+
+    if (!updatedRecord) {
+      return res.status(409).json({
+        success: false,
+        message: "Không thể kết thúc tăng ca. Vui lòng tải lại dữ liệu.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Đã kết thúc tăng ca. Tổng thời gian: ${overtimeMinutes} phút.`,
+      record: updatedRecord,
+    });
+  } catch (error) {
+    console.error("End overtime error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Không thể kết thúc tăng ca.",
+    });
+  }
+};
+
+export const autoCheckoutAttendance = async (req, res) => {
+  try {
+    const now = new Date();
+
+    const pendingRecords = await Attendance.find({
+      checkIn: { $ne: "" },
+      checkOut: "",
+      overtimeStatus: "not_started",
+      overtimeGraceEndsAt: { $lte: now },
+    }).limit(500);
+
+    let closedCount = 0;
+
+    for (const record of pendingRecords) {
+      const scheduledEndAt = vietnamDateTimeToDate(
+        record.date,
+        record.scheduledEndTime
+      );
+
+      const result = await Attendance.updateOne(
+        {
+          _id: record._id,
+          checkOut: "",
+          overtimeStatus: "not_started",
+          overtimeGraceEndsAt: { $lte: now },
+        },
+        {
+          $set: {
+            checkOut: record.scheduledEndTime,
+            checkOutAt: scheduledEndAt,
+            earlyLeaveMinutes: 0,
+            overtimeMinutes: 0,
+            overtimeStatus: "auto_closed",
+            checkoutType: "auto",
+          },
+        }
+      );
+
+      if (result.modifiedCount > 0) {
+        closedCount++;
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Đã kiểm tra chấm công tự động.",
+      checked: pendingRecords.length,
+      closed: closedCount,
+    });
+  } catch (error) {
+    console.error("Auto checkout attendance error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Không thể tự động kết thúc chấm công.",
     });
   }
 };

@@ -8,7 +8,10 @@ import {
   getManagerAttendance,
   updateSchedule,
   getWorkSchedule,
-  getManagerAttendanceHistory
+  getManagerAttendanceHistory,
+  startOvertime,
+  endOvertime,
+  autoCheckoutAttendance,
 } from "../controllers/attendance.controller.js";
 
 import {
@@ -43,7 +46,8 @@ router.patch(
   authorizeEmployee,
   checkOut
 );
-
+router.post("/overtime/start", authorizeEmployee, startOvertime);
+router.post("/overtime/end", authorizeEmployee, endOvertime);
 // ======================================
 // LỊCH LÀM VIỆC
 // Tất cả tài khoản đã đăng nhập được xem
