@@ -76,6 +76,24 @@ const toMinutes = (time) => {
   return hours * 60 + minutes;
 };
 
+const formatDuration = (value) => {
+  const totalMinutes = Math.max(0, Number(value) || 0);
+
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  if (hours === 0) {
+    return `${minutes} phút`;
+  }
+
+  if (minutes === 0) {
+    return `${hours} giờ`;
+  }
+
+  return `${hours} giờ ${minutes} phút`;
+};
+
+
 const calculateLate = (checkIn, startTime) => {
   const actual = toMinutes(checkIn);
   const expected = toMinutes(startTime);
@@ -207,7 +225,7 @@ export default function Attendance() {
     const timer = window.setInterval(() => setCurrentTime(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  
+
   // ========================================
   // TẢI DỮ LIỆU
   // ========================================
@@ -547,7 +565,7 @@ export default function Attendance() {
 
             <span>
               {lateMinutes > 0
-                ? `Bạn đã đi muộn ${lateMinutes} phút.`
+                ? `Bạn đã đi muộn ${formatDuration(lateMinutes)}.`
                 : "Bạn đã chấm công đúng giờ."}
             </span>
           </div>
@@ -805,15 +823,18 @@ export default function Attendance() {
                             late > 0 ? "attendance-late" : ""
                           }
                         >
-                          {late} phút
+                          {formatDuration(late)}
                         </span>
                       </td>
-                      <td>{early} phút</td>
+                      <td>{formatDuration(early)}</td>
                       <td>
                         {item.overtimeStatus === "completed"
-                          ? `${Number(item.overtimeMinutes || 0)} phút`
-                          : item.overtimeStatus === "active" ? "Đang tăng ca"
-                            : item.overtimeStatus === "auto_closed" ? "Không tăng ca" : "--"}
+                          ? formatDuration(item.overtimeMinutes)
+                          : item.overtimeStatus === "active"
+                            ? "Đang tăng ca"
+                            : item.overtimeStatus === "auto_closed"
+                              ? "Không tăng ca"
+                              : "--"}
                       </td>
                       <td>
                         <span
@@ -918,13 +939,13 @@ export default function Attendance() {
                           late > 0 ? "attendance-late" : ""
                         }
                       >
-                        {late} phút
+                        {formatDuration(late)}
                       </strong>
                     </div>
 
                     <div className="attendance-mobile-detail">
                       <span>Về sớm</span>
-                      <strong>{early} phút</strong>
+                      <strong>{formatDuration(early)}</strong>
                     </div>
                     <div className="attendance-mobile-detail">
                       <span>Tăng ca</span>
