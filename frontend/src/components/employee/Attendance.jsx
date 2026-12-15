@@ -207,22 +207,21 @@ export default function Attendance() {
     const timer = window.setInterval(() => setCurrentTime(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  // Tự động đồng bộ dữ liệu chấm công mỗi 15 giây
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      loadData();
-    }, 15000);
-
-    return () => window.clearInterval(timer);
-  }, [loadData]);
+  
   // ========================================
   // TẢI DỮ LIỆU
   // ========================================
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (options = {}) => {
+    // Khi gọi từ nút làm mới, React truyền event vào callback.
+    // Vì vậy chỉ coi là đồng bộ nền khi options.silent === true.
+    const silent = options?.silent === true;
+
     try {
-      setLoading(true);
-      setError("");
+      if (!silent) {
+        setLoading(true);
+        setError("");
+      }
 
       const data = await request(
         `/me?month=${encodeURIComponent(month)}`
@@ -243,16 +242,32 @@ export default function Attendance() {
     } catch (err) {
       console.error("Load attendance error:", err);
 
-      setError(
-        err.message || "Không thể tải dữ liệu chấm công."
-      );
+      // Không làm gián đoạn giao diện khi một lần đồng bộ nền thất bại.
+      if (!silent) {
+        setError(
+          err.message || "Không thể tải dữ liệu chấm công."
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [month]);
 
+  // Tải dữ liệu lần đầu và khi thay đổi tháng.
   useEffect(() => {
     loadData();
+  }, [loadData]);
+
+  // Tự động đồng bộ dữ liệu chấm công mỗi 15 giây.
+  // Đặt sau khai báo loadData để tránh lỗi dùng biến trước khi khởi tạo.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      loadData({ silent: true });
+    }, 15000);
+
+    return () => window.clearInterval(timer);
   }, [loadData]);
 
   // ========================================
