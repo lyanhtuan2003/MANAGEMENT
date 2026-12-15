@@ -978,6 +978,20 @@
   line-height: 1.55;
 }
 
+.attendance-overtime-notice.shift-countdown {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.attendance-overtime-notice.shift-countdown .attendance-overtime-notice-icon {
+  color: #2563eb;
+  background: #dbeafe;
+}
+
+.attendance-countdown.shift-countdown-value {
+  color: #2563eb;
+}
+
 .attendance-overtime-notice.grace {
   background: #fff8e9;
   border-color: #f8dfaa;

@@ -635,7 +635,6 @@ export const getManagerAttendance = async (req, res) => {
 // PUT /api/attendance/schedule
 // =====================================================
 
-
 export const updateSchedule = async (req, res) => {
   try {
     const { weeklySchedule } = req.body || {};
@@ -670,7 +669,10 @@ export const updateSchedule = async (req, res) => {
         });
       }
 
-      if (item.enabled && (start === null || end === null || end <= start)) {
+      if (
+        item.enabled &&
+        (start === null || end === null || end <= start)
+      ) {
         return res.status(400).json({
           success: false,
           message: `Khung giờ ngày thứ ${day} không hợp lệ.`,
@@ -687,6 +689,7 @@ export const updateSchedule = async (req, res) => {
       }))
       .sort((a, b) => a.dayOfWeek - b.dayOfWeek);
 
+    // 1. Lưu lịch làm việc mới
     const setting = await AttendanceSetting.findOneAndUpdate(
       { key: "workSchedule" },
       {
@@ -706,6 +709,54 @@ export const updateSchedule = async (req, res) => {
       }
     );
 
+    // 2. Cập nhật bản ghi chấm công đang mở trong ngày hôm nay
+    const currentDate = getVietnamDateTime().date;
+
+    const [year, month, day] = currentDate.split("-").map(Number);
+    const utcDay = new Date(
+      Date.UTC(year, month - 1, day)
+    ).getUTCDay();
+
+    const dayOfWeek = utcDay === 0 ? 7 : utcDay;
+
+    const todaySchedule = normalizedSchedule.find(
+      (item) => item.dayOfWeek === dayOfWeek
+    );
+
+    let updatedOpenRecords = 0;
+
+    if (todaySchedule?.enabled) {
+      const newGraceEndAt = getOvertimeGraceEnd(
+        currentDate,
+        todaySchedule.endTime
+      );
+
+      const updateResult = await Attendance.updateMany(
+        {
+          date: currentDate,
+          checkIn: { $nin: ["", null] },
+
+          $or: [
+            { checkOut: "" },
+            { checkOut: null },
+            { checkOut: { $exists: false } },
+          ],
+
+          // Không thay đổi các phiên đã bắt đầu tăng ca
+          overtimeStatus: { $in: ["not_started", null] },
+        },
+        {
+          $set: {
+            scheduledEndTime: todaySchedule.endTime,
+            overtimeGraceEndsAt: newGraceEndAt,
+          },
+        }
+      );
+
+      updatedOpenRecords = updateResult.modifiedCount || 0;
+    }
+
+    // 3. Gửi thông báo cho nhân viên
     let notificationCount = 0;
     let notificationSent = false;
 
@@ -739,20 +790,28 @@ export const updateSchedule = async (req, res) => {
           recipient: employee._id,
           type: "work_schedule_updated",
           title: "Thông báo thay đổi lịch làm việc",
-          message: `Quản lý đã cập nhật lịch làm việc: ${scheduleText}. Lịch mới áp dụng cho các lượt chấm công phát sinh sau khi cập nhật. Lịch sử cũ được giữ nguyên.`,
+          message:
+            `Quản lý đã cập nhật lịch làm việc: ${scheduleText}. ` +
+            "Lịch mới áp dụng cho các lượt chấm công tiếp theo. " +
+            "Các bản ghi đang làm việc hôm nay được cập nhật giờ kết thúc ca; " +
+            "lịch sử đã hoàn tất và phiên tăng ca đang hoạt động được giữ nguyên.",
           isRead: false,
         }));
 
-        const inserted = await Notification.insertMany(notifications, {
-          ordered: false,
-        });
+        const inserted = await Notification.insertMany(
+          notifications,
+          { ordered: false }
+        );
 
         notificationCount = inserted.length;
       }
 
       notificationSent = true;
     } catch (notificationError) {
-      console.error("Send schedule notifications error:", notificationError);
+      console.error(
+        "Send schedule notifications error:",
+        notificationError
+      );
     }
 
     return res.status(200).json({
@@ -760,6 +819,7 @@ export const updateSchedule = async (req, res) => {
       message: "Cập nhật lịch làm việc thành công.",
       notificationSent,
       notificationCount,
+      updatedOpenRecords,
       weeklySchedule: setting.weeklySchedule,
     });
   } catch (error) {

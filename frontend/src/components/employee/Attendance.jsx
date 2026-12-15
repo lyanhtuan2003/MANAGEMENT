@@ -321,6 +321,18 @@ export default function Attendance() {
       ? scheduledEndAt + 5 * 60 * 1000
       : null;
 
+  // Thời gian còn lại đến giờ kết thúc ca (giai đoạn 1).
+  const isBeforeScheduledEnd =
+    checkedIn &&
+    !checkedOut &&
+    scheduledEndAt !== null &&
+    currentTime < scheduledEndAt &&
+    overtimeStatus === "not_started";
+
+  const shiftRemaining = isBeforeScheduledEnd
+    ? scheduledEndAt - currentTime
+    : 0;
+
   const isAfterScheduledEnd =
     checkedIn && !checkedOut &&
     scheduledEndAt !== null &&
@@ -551,6 +563,19 @@ export default function Attendance() {
           </div>
         )}
 
+        {/* GIAI ĐOẠN 1: ĐẾM NGƯỢC ĐẾN GIỜ KẾT THÚC CA */}
+        {isBeforeScheduledEnd && (
+          <div className="attendance-overtime-notice shift-countdown">
+            <div className="attendance-overtime-notice-icon"><Clock size={20} /></div>
+            <div className="attendance-overtime-notice-content">
+              <strong>Thời gian làm việc còn lại</strong>
+              <span>Ca làm việc kết thúc lúc {todayEndTime}. Sau đó bạn có 5 phút để bắt đầu tăng ca.</span>
+              <b className="attendance-countdown shift-countdown-value">{formatCountdown(shiftRemaining)}</b>
+            </div>
+          </div>
+        )}
+
+        {/* GIAI ĐOẠN 2: ĐẾM NGƯỢC 5 PHÚT CHỜ BẮT ĐẦU TĂNG CA */}
         {checkedIn && overtimeStatus === "not_started" && isGracePeriod && (
           <div className="attendance-overtime-notice grace">
             <div className="attendance-overtime-notice-icon"><Hourglass size={20} /></div>
