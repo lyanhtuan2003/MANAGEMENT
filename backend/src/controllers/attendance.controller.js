@@ -912,6 +912,7 @@ export const getManagerAttendanceHistory = async (req, res) => {
   }
 };
 
+
 export const startOvertime = async (req, res) => {
   try {
     if (!ensureEmployeeCanAttend(req.user, res)) return;
@@ -937,21 +938,64 @@ export const startOvertime = async (req, res) => {
       });
     }
 
+    if (record.overtimeStatus === "active") {
+      return res.status(409).json({
+        success: false,
+        message: "Bạn đã bắt đầu tăng ca.",
+      });
+    }
+
+    if (record.overtimeStatus !== "not_started") {
+      return res.status(409).json({
+        success: false,
+        message: "Trạng thái tăng ca không hợp lệ.",
+      });
+    }
+
     const endAt = vietnamDateTimeToDate(
       record.date,
       record.scheduledEndTime
     );
 
-    const graceEndAt =
-      record.overtimeGraceEndsAt ||
-      getOvertimeGraceEnd(record.date, record.scheduledEndTime);
+    const graceEndAt = record.overtimeGraceEndsAt
+      ? new Date(record.overtimeGraceEndsAt)
+      : getOvertimeGraceEnd(
+        record.date,
+        record.scheduledEndTime
+      );
 
-    const currentTime = now.timestamp;
+    const currentTime = new Date(now.timestamp).getTime();
+    const scheduledEndTimestamp = new Date(endAt).getTime();
+    const graceEndTimestamp = new Date(graceEndAt).getTime();
 
-    if (currentTime < endAt || currentTime >= graceEndAt) {
+    if (
+      !Number.isFinite(currentTime) ||
+      !Number.isFinite(scheduledEndTimestamp) ||
+      !Number.isFinite(graceEndTimestamp)
+    ) {
+      return res.status(500).json({
+        success: false,
+        message: "Dữ liệu thời gian chấm công không hợp lệ.",
+      });
+    }
+
+    // Chỉ cho phép bắt đầu tăng ca trong 5 phút sau giờ kết thúc.
+    if (
+      currentTime < scheduledEndTimestamp ||
+      currentTime >= graceEndTimestamp
+    ) {
       return res.status(400).json({
         success: false,
         message: "Đã hết thời gian cho phép bắt đầu tăng ca.",
+        debug: {
+          serverTime: new Date(currentTime).toISOString(),
+          scheduledEndAt: new Date(
+            scheduledEndTimestamp
+          ).toISOString(),
+          graceEndAt: new Date(
+            graceEndTimestamp
+          ).toISOString(),
+        },
       });
     }
 
@@ -960,13 +1004,12 @@ export const startOvertime = async (req, res) => {
         _id: record._id,
         checkOut: "",
         overtimeStatus: "not_started",
-        overtimeGraceEndsAt: { $gt: currentTime },
+        overtimeGraceEndsAt: { $gt: new Date(currentTime) },
       },
       {
         $set: {
           overtimeStatus: "active",
-          overtimeStartedAt: currentTime,
-          overtimeGraceEndsAt: graceEndAt,
+          overtimeStartedAt: new Date(currentTime),
         },
       },
       { new: true }
@@ -975,7 +1018,8 @@ export const startOvertime = async (req, res) => {
     if (!updatedRecord) {
       return res.status(409).json({
         success: false,
-        message: "Không thể bắt đầu tăng ca. Trạng thái chấm công đã thay đổi.",
+        message:
+          "Không thể bắt đầu tăng ca. Trạng thái chấm công đã thay đổi hoặc đã hết thời gian.",
       });
     }
 
@@ -993,6 +1037,7 @@ export const startOvertime = async (req, res) => {
     });
   }
 };
+
 
 export const endOvertime = async (req, res) => {
   try {

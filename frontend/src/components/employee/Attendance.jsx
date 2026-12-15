@@ -280,10 +280,12 @@ export default function Attendance() {
     Number(todayRecord?.earlyLeaveMinutes) || 0;
 
   const overtimeStatus = todayRecord?.overtimeStatus || "not_started";
+
   const scheduledEndAt = getVietnamDateTimeStamp(
     todayRecord?.date || getVietnamToday(),
     todayRecord?.scheduledEndTime || schedule.endTime
   );
+
   const graceEndAt = todayRecord?.overtimeGraceEndsAt
     ? new Date(todayRecord.overtimeGraceEndsAt).getTime()
     : scheduledEndAt !== null
