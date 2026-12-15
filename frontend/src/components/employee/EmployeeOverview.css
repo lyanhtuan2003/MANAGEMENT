@@ -1,0 +1,115 @@
+/* =========================================
+   ATTENDANCE SUMMARY - EMPLOYEE OVERVIEW
+========================================= */
+
+.employee-page .attendance-panel {
+  padding-bottom: 2px;
+}
+
+.employee-page .attendance-panel .attendance-actions {
+  flex-wrap: wrap;
+}
+
+.employee-page .overview-overtime-button {
+  color: #ffffff;
+  background: linear-gradient(100deg, #e58a08, #f06a0b);
+  border-color: transparent;
+}
+
+.employee-page .overview-overtime-button:hover {
+  background: linear-gradient(100deg, #d97706, #ea580c);
+}
+
+.employee-page .overview-overtime-end-button {
+  color: #ffffff;
+  background: #3986e8;
+  border-color: #3986e8;
+}
+
+.employee-page .overview-overtime-end-button:hover {
+  background: #2673d3;
+}
+
+.employee-page .overview-overtime-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 20px 12px;
+  padding: 13px 14px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+}
+
+.employee-page .overview-overtime-notice.waiting {
+  color: #9a6700;
+  background: #fff9e9;
+  border-color: #f5dfaa;
+}
+
+.employee-page .overview-overtime-notice.active {
+  color: #2367b7;
+  background: #eff6ff;
+  border-color: #cfe2ff;
+}
+
+.employee-page .overview-overtime-notice.completed {
+  color: #18794e;
+  background: #ecfdf3;
+  border-color: #b7ebca;
+}
+
+.employee-page .overview-overtime-notice.closed {
+  color: #b42336;
+  background: #fff1f2;
+  border-color: #fecdd3;
+}
+
+.employee-page .overview-overtime-icon {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.employee-page .overview-overtime-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.employee-page .overview-overtime-copy strong {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.employee-page .overview-overtime-copy span {
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.employee-page .overview-overtime-copy b {
+  margin-top: 2px;
+  font-size: 21px;
+  line-height: 1.2;
+  letter-spacing: 1px;
+}
+
+@media (max-width: 600px) {
+  .employee-page .attendance-panel .attendance-actions {
+    flex-direction: column;
+  }
+
+  .employee-page .attendance-panel .attendance-button {
+    width: 100%;
+    min-height: 42px;
+  }
+
+  .employee-page .overview-overtime-notice {
+    margin-right: 12px;
+    margin-left: 12px;
+  }
+}

@@ -87,11 +87,32 @@ const calculateLate = (checkIn, startTime) => {
   return Math.max(0, actual - expected);
 };
 
+
 const getVietnamDateTimeStamp = (date, time) => {
   if (!date || !time) return null;
-  const value = new Date(`${date}T${time}:00+07:00`);
-  return Number.isNaN(value.getTime()) ? null : value.getTime();
+
+  // Lấy phần ngày YYYY-MM-DD
+  const datePart = String(date).slice(0, 10);
+
+  // Lấy phần giờ HH:mm
+  const timePart = String(time).slice(0, 5);
+
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(datePart) ||
+    !/^\d{2}:\d{2}$/.test(timePart)
+  ) {
+    return null;
+  }
+
+  const value = new Date(
+    `${datePart}T${timePart}:00+07:00`
+  );
+
+  return Number.isNaN(value.getTime())
+    ? null
+    : value.getTime();
 };
+
 
 const formatCountdown = (milliseconds) => {
   const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
@@ -146,7 +167,7 @@ async function request(path, options = {}) {
   if (!response.ok || data.success === false) {
     throw new Error(
       data.message ||
-        `Không thể thực hiện yêu cầu (${response.status}).`
+      `Không thể thực hiện yêu cầu (${response.status}).`
     );
   }
 
@@ -266,8 +287,8 @@ export default function Attendance() {
   const graceEndAt = todayRecord?.overtimeGraceEndsAt
     ? new Date(todayRecord.overtimeGraceEndsAt).getTime()
     : scheduledEndAt !== null
-    ? scheduledEndAt + 5 * 60 * 1000
-    : null;
+      ? scheduledEndAt + 5 * 60 * 1000
+      : null;
 
   const isAfterScheduledEnd =
     checkedIn && !checkedOut &&
@@ -364,39 +385,39 @@ export default function Attendance() {
   }, [records]);
 
   // ========================================
-// LOGIC PHÂN TRANG
-// ========================================
+  // LOGIC PHÂN TRANG
+  // ========================================
 
-const totalPages = Math.max(
-  1,
-  Math.ceil(history.length / itemsPerPage)
-);
-
-const safeCurrentPage = Math.min(currentPage, totalPages);
-
-const paginatedHistory = useMemo(() => {
-  const startIndex = (safeCurrentPage - 1) * itemsPerPage;
-
-  return history.slice(
-    startIndex,
-    startIndex + itemsPerPage
+  const totalPages = Math.max(
+    1,
+    Math.ceil(history.length / itemsPerPage)
   );
-}, [history, safeCurrentPage]);
 
-const displayedFrom =
-  history.length === 0
-    ? 0
-    : (safeCurrentPage - 1) * itemsPerPage + 1;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
 
-const displayedTo = Math.min(
-  safeCurrentPage * itemsPerPage,
-  history.length
-);
+  const paginatedHistory = useMemo(() => {
+    const startIndex = (safeCurrentPage - 1) * itemsPerPage;
 
-const goToPage = (page) => {
-  if (page < 1 || page > totalPages) return;
-  setCurrentPage(page);
-};
+    return history.slice(
+      startIndex,
+      startIndex + itemsPerPage
+    );
+  }, [history, safeCurrentPage]);
+
+  const displayedFrom =
+    history.length === 0
+      ? 0
+      : (safeCurrentPage - 1) * itemsPerPage + 1;
+
+  const displayedTo = Math.min(
+    safeCurrentPage * itemsPerPage,
+    history.length
+  );
+
+  const goToPage = (page) => {
+    if (page < 1 || page > totalPages) return;
+    setCurrentPage(page);
+  };
 
   // ========================================
   // RENDER
@@ -472,9 +493,8 @@ const goToPage = (page) => {
         {/* TRẠNG THÁI ĐI MUỘN */}
         {checkedIn && (
           <div
-            className={`attendance-alert ${
-              lateMinutes > 0 ? "warning" : "success"
-            }`}
+            className={`attendance-alert ${lateMinutes > 0 ? "warning" : "success"
+              }`}
           >
             {lateMinutes > 0 ? (
               <AlertCircle size={18} />
@@ -529,8 +549,8 @@ const goToPage = (page) => {
               <span>
                 Bắt đầu lúc {todayRecord?.overtimeStartedAt
                   ? new Date(todayRecord.overtimeStartedAt).toLocaleTimeString("vi-VN", {
-                      timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit",
-                    })
+                    timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit",
+                  })
                   : "--:--"}
               </span>
             </div>
@@ -591,8 +611,8 @@ const goToPage = (page) => {
               {overtimeStatus === "completed"
                 ? `Đã hoàn tất chấm công và tăng ca (${overtimeMinutes} phút)`
                 : overtimeStatus === "auto_closed"
-                ? "Hệ thống đã tự động kết thúc chấm công"
-                : "Đã hoàn tất chấm công hôm nay"}
+                  ? "Hệ thống đã tự động kết thúc chấm công"
+                  : "Đã hoàn tất chấm công hôm nay"}
             </div>
           )}
         </div>
@@ -684,9 +704,9 @@ const goToPage = (page) => {
                   )
                     ? Number(item.lateMinutes)
                     : calculateLate(
-                        item.checkIn,
-                        schedule.startTime
-                      );
+                      item.checkIn,
+                      schedule.startTime
+                    );
 
                   const early =
                     Number(item.earlyLeaveMinutes) || 0;
@@ -697,26 +717,26 @@ const goToPage = (page) => {
                   const status = !hasCheckIn
                     ? "Chưa chấm công"
                     : item.overtimeStatus === "auto_closed"
-                    ? "Tự động kết thúc"
-                    : item.overtimeStatus === "completed"
-                    ? "Đã tăng ca"
-                    : !hasCheckOut
-                    ? item.overtimeStatus === "active" ? "Đang tăng ca" : "Đang làm việc"
-                    : late > 0
-                    ? "Đi muộn"
-                    : "Đúng giờ";
+                      ? "Tự động kết thúc"
+                      : item.overtimeStatus === "completed"
+                        ? "Đã tăng ca"
+                        : !hasCheckOut
+                          ? item.overtimeStatus === "active" ? "Đang tăng ca" : "Đang làm việc"
+                          : late > 0
+                            ? "Đi muộn"
+                            : "Đúng giờ";
 
                   const statusClass = !hasCheckIn
                     ? "none"
                     : item.overtimeStatus === "auto_closed"
-                    ? "auto"
-                    : item.overtimeStatus === "completed"
-                    ? "overtime"
-                    : !hasCheckOut
-                    ? "working"
-                    : late > 0
-                    ? "late"
-                    : "present";
+                      ? "auto"
+                      : item.overtimeStatus === "completed"
+                        ? "overtime"
+                        : !hasCheckOut
+                          ? "working"
+                          : late > 0
+                            ? "late"
+                            : "present";
 
                   return (
                     <tr key={item._id || item.date}>
@@ -737,7 +757,7 @@ const goToPage = (page) => {
                         {item.overtimeStatus === "completed"
                           ? `${Number(item.overtimeMinutes || 0)} phút`
                           : item.overtimeStatus === "active" ? "Đang tăng ca"
-                          : item.overtimeStatus === "auto_closed" ? "Không tăng ca" : "--"}
+                            : item.overtimeStatus === "auto_closed" ? "Không tăng ca" : "--"}
                       </td>
                       <td>
                         <span
@@ -772,9 +792,9 @@ const goToPage = (page) => {
               )
                 ? Number(item.lateMinutes)
                 : calculateLate(
-                    item.checkIn,
-                    schedule.startTime
-                  );
+                  item.checkIn,
+                  schedule.startTime
+                );
 
               const early =
                 Number(item.earlyLeaveMinutes) || 0;
@@ -785,26 +805,26 @@ const goToPage = (page) => {
               const status = !hasCheckIn
                 ? "Chưa chấm công"
                 : item.overtimeStatus === "auto_closed"
-                ? "Tự động kết thúc"
-                : item.overtimeStatus === "completed"
-                ? "Đã tăng ca"
-                : !hasCheckOut
-                ? item.overtimeStatus === "active" ? "Đang tăng ca" : "Đang làm việc"
-                : late > 0
-                ? "Đi muộn"
-                : "Đúng giờ";
+                  ? "Tự động kết thúc"
+                  : item.overtimeStatus === "completed"
+                    ? "Đã tăng ca"
+                    : !hasCheckOut
+                      ? item.overtimeStatus === "active" ? "Đang tăng ca" : "Đang làm việc"
+                      : late > 0
+                        ? "Đi muộn"
+                        : "Đúng giờ";
 
               const statusClass = !hasCheckIn
                 ? "none"
                 : item.overtimeStatus === "auto_closed"
-                ? "auto"
-                : item.overtimeStatus === "completed"
-                ? "overtime"
-                : !hasCheckOut
-                ? "working"
-                : late > 0
-                ? "late"
-                : "present";
+                  ? "auto"
+                  : item.overtimeStatus === "completed"
+                    ? "overtime"
+                    : !hasCheckOut
+                      ? "working"
+                      : late > 0
+                        ? "late"
+                        : "present";
 
               return (
                 <article
@@ -856,7 +876,7 @@ const goToPage = (page) => {
                         {item.overtimeStatus === "completed"
                           ? `${Number(item.overtimeMinutes || 0)} phút`
                           : item.overtimeStatus === "active" ? "Đang tăng ca"
-                          : item.overtimeStatus === "auto_closed" ? "Không tăng ca" : "--"}
+                            : item.overtimeStatus === "auto_closed" ? "Không tăng ca" : "--"}
                       </strong>
                     </div>
                   </div>
@@ -866,58 +886,57 @@ const goToPage = (page) => {
           )}
         </div>
 
-          {/* PHÂN TRANG */}
-{history.length > 0 && (
-  <div className="attendance-pagination">
-    <div className="attendance-pagination-info">
-      Đang xem{" "}
-      <strong>
-        {displayedFrom}–{displayedTo}
-      </strong>
-      {" "}trên tổng{" "}
-      <strong>{history.length}</strong>
-      {" "}bản ghi
-    </div>
+        {/* PHÂN TRANG */}
+        {history.length > 0 && (
+          <div className="attendance-pagination">
+            <div className="attendance-pagination-info">
+              Đang xem{" "}
+              <strong>
+                {displayedFrom}–{displayedTo}
+              </strong>
+              {" "}trên tổng{" "}
+              <strong>{history.length}</strong>
+              {" "}bản ghi
+            </div>
 
-    <div className="attendance-pagination-controls">
-      <button
-        type="button"
-        className="attendance-page-btn"
-        disabled={safeCurrentPage === 1}
-        onClick={() => goToPage(safeCurrentPage - 1)}
-      >
-        Trang trước
-      </button>
+            <div className="attendance-pagination-controls">
+              <button
+                type="button"
+                className="attendance-page-btn"
+                disabled={safeCurrentPage === 1}
+                onClick={() => goToPage(safeCurrentPage - 1)}
+              >
+                Trang trước
+              </button>
 
-      <div className="attendance-page-numbers">
-        {Array.from(
-          { length: totalPages },
-          (_, index) => index + 1
-        ).map((page) => (
-          <button
-            key={page}
-            type="button"
-            className={`attendance-page-number ${
-              safeCurrentPage === page ? "active" : ""
-            }`}
-            onClick={() => goToPage(page)}
-          >
-            {page}
-          </button>
-        ))}
-      </div>
+              <div className="attendance-page-numbers">
+                {Array.from(
+                  { length: totalPages },
+                  (_, index) => index + 1
+                ).map((page) => (
+                  <button
+                    key={page}
+                    type="button"
+                    className={`attendance-page-number ${safeCurrentPage === page ? "active" : ""
+                      }`}
+                    onClick={() => goToPage(page)}
+                  >
+                    {page}
+                  </button>
+                ))}
+              </div>
 
-      <button
-        type="button"
-        className="attendance-page-btn"
-        disabled={safeCurrentPage === totalPages}
-        onClick={() => goToPage(safeCurrentPage + 1)}
-      >
-        Trang sau
-      </button>
-    </div>
-  </div>
-)}
+              <button
+                type="button"
+                className="attendance-page-btn"
+                disabled={safeCurrentPage === totalPages}
+                onClick={() => goToPage(safeCurrentPage + 1)}
+              >
+                Trang sau
+              </button>
+            </div>
+          </div>
+        )}
 
       </section>
     </div>

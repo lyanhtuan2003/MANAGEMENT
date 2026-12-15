@@ -17,10 +17,13 @@ import {
   LoaderCircle,
   CheckCircle2,
   AlertCircle,
+  Hourglass,
+  Timer,
 } from "lucide-react";
 
 import StatCard from "../common/StatCard";
 import ProgressBar from "../common/ProgressBar";
+import "./EmployeeOverview.css";
 
 // =====================================================
 // API CONFIG
@@ -200,6 +203,10 @@ export default function EmployeeOverview({ setActivePage }) {
 
   const [attendance, setAttendance] = useState([]);
   const [todayRecord, setTodayRecord] = useState(null);
+  const [schedule, setSchedule] = useState({
+    startTime: "09:30",
+    endTime: "17:30",
+  });
 
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -211,6 +218,7 @@ export default function EmployeeOverview({ setActivePage }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [warnings, setWarnings] = useState([]);
+  const [currentTime, setCurrentTime] = useState(Date.now());
 
   const currentMonth = getCurrentMonth();
 
@@ -282,6 +290,13 @@ export default function EmployeeOverview({ setActivePage }) {
         data.data?.todayRecord ||
         null
       );
+
+      if (data.schedule || data.data?.schedule) {
+        setSchedule((previous) => ({
+          ...previous,
+          ...(data.schedule || data.data.schedule),
+        }));
+      }
     } else {
       console.error(
         "Lỗi tải chấm công:",
@@ -373,6 +388,15 @@ export default function EmployeeOverview({ setActivePage }) {
     loadDashboard();
   }, [loadDashboard]);
 
+  // Cập nhật đồng hồ đếm ngược mỗi giây
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setCurrentTime(Date.now());
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, []);
+
   // =====================================================
   // TRẠNG THÁI CHẤM CÔNG
   // =====================================================
@@ -397,6 +421,59 @@ export default function EmployeeOverview({ setActivePage }) {
     todayRecord?.checkOutTime
   );
 
+  const overtimeStatus = todayRecord?.overtimeStatus || "not_started";
+
+  const getVietnamDateTimeStamp = (date, time) => {
+    if (!date || !time) return null;
+    const timestamp = new Date(`${String(date).slice(0, 10)}T${time}:00+07:00`).getTime();
+    return Number.isNaN(timestamp) ? null : timestamp;
+  };
+
+  const scheduledEndAt = getVietnamDateTimeStamp(
+    todayRecord?.date || getVietnamToday(),
+    todayRecord?.scheduledEndTime || schedule.endTime
+  );
+
+  const graceEndAt = todayRecord?.overtimeGraceEndsAt
+    ? new Date(todayRecord.overtimeGraceEndsAt).getTime()
+    : scheduledEndAt !== null
+    ? scheduledEndAt + 5 * 60 * 1000
+    : null;
+
+  const isAfterScheduledEnd =
+    checkedIn &&
+    !checkedOut &&
+    scheduledEndAt !== null &&
+    currentTime >= scheduledEndAt;
+
+  const isGracePeriod =
+    isAfterScheduledEnd &&
+    graceEndAt !== null &&
+    currentTime < graceEndAt &&
+    overtimeStatus === "not_started";
+
+  const isOvertimeActive =
+    overtimeStatus === "active" && !checkedOut;
+
+  const graceRemaining = isGracePeriod
+    ? Math.max(0, graceEndAt - currentTime)
+    : 0;
+
+  const formatCountdown = (milliseconds) => {
+    const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  };
+
+  const overtimeMinutes = Number(todayRecord?.overtimeMinutes || 0);
+
+  const overtimeLabel = {
+    active: "Đang tăng ca",
+    completed: `Đã tăng ca ${overtimeMinutes} phút`,
+    auto_closed: "Đã tự động kết thúc",
+  }[overtimeStatus] || "";
+
   // =====================================================
   // CHẤM CÔNG VÀO / RA
   // =====================================================
@@ -406,7 +483,10 @@ export default function EmployeeOverview({ setActivePage }) {
 
     if (type === "check-in" && checkedIn) return;
 
-    if (type === "check-out" && (!checkedIn || checkedOut)) {
+    if (
+      type === "check-out" &&
+      (!checkedIn || checkedOut || isAfterScheduledEnd || isOvertimeActive)
+    ) {
       return;
     }
 
@@ -441,6 +521,48 @@ export default function EmployeeOverview({ setActivePage }) {
       setSubmitting("");
     }
   };
+
+  const handleOvertime = async (type) => {
+    if (loading || submitting) return;
+    if (type === "start" && !isGracePeriod) return;
+    if (type === "end" && !isOvertimeActive) return;
+
+    try {
+      setSubmitting(`overtime-${type}`);
+      setError("");
+      setMessage("");
+
+      const data = await apiRequest(
+        type === "start"
+          ? "/attendance/overtime/start"
+          : "/attendance/overtime/end",
+        { method: "POST" }
+      );
+
+      setMessage(data.message || "Cập nhật tăng ca thành công.");
+      await loadDashboard();
+    } catch (err) {
+      console.error("Overtime action error:", err);
+      setError(err.message || "Không thể thực hiện thao tác tăng ca.");
+      await loadDashboard();
+    } finally {
+      setSubmitting("");
+    }
+  };
+
+  // Sau khi hết 5 phút chờ, tự tải lại để nhận kết quả Cron
+  useEffect(() => {
+    if (!checkedIn || checkedOut || overtimeStatus !== "not_started" || !graceEndAt) {
+      return undefined;
+    }
+
+    const delay = Math.max(1000, graceEndAt - Date.now() + 1500);
+    const timer = window.setTimeout(() => {
+      loadDashboard();
+    }, delay);
+
+    return () => window.clearTimeout(timer);
+  }, [checkedIn, checkedOut, overtimeStatus, graceEndAt, loadDashboard]);
 
   // =====================================================
   // THỐNG KÊ NGÀY CÔNG
@@ -734,7 +856,9 @@ export default function EmployeeOverview({ setActivePage }) {
                 loading ||
                 Boolean(submitting) ||
                 !checkedIn ||
-                checkedOut
+                checkedOut ||
+                isAfterScheduledEnd ||
+                isOvertimeActive
               }
               onClick={() => handleAttendance("check-out")}
             >
@@ -749,11 +873,96 @@ export default function EmployeeOverview({ setActivePage }) {
                 : "Chấm công ra"}
             </button>
 
+            {isGracePeriod && (
+              <button
+                type="button"
+                className="attendance-button overview-overtime-button"
+                disabled={loading || Boolean(submitting)}
+                onClick={() => handleOvertime("start")}
+              >
+                {submitting === "overtime-start" ? (
+                  <LoaderCircle size={17} />
+                ) : (
+                  <Timer size={17} />
+                )}
+                Bắt đầu tăng ca
+              </button>
+            )}
+
+            {isOvertimeActive && (
+              <button
+                type="button"
+                className="attendance-button overview-overtime-end-button"
+                disabled={loading || Boolean(submitting)}
+                onClick={() => handleOvertime("end")}
+              >
+                {submitting === "overtime-end" ? (
+                  <LoaderCircle size={17} />
+                ) : (
+                  <CheckCircle2 size={17} />
+                )}
+                Kết thúc tăng ca
+              </button>
+            )}
+
           </div>
+
+          {checkedIn && !checkedOut && isGracePeriod && (
+            <div className="overview-overtime-notice waiting">
+              <div className="overview-overtime-icon"><Hourglass size={20} /></div>
+              <div className="overview-overtime-copy">
+                <strong>Đang trong 5 phút chờ tăng ca</strong>
+                <span>Bạn có thể bắt đầu tăng ca trước khi thời gian chờ kết thúc.</span>
+                <b>{formatCountdown(graceRemaining)}</b>
+              </div>
+            </div>
+          )}
+
+          {checkedIn && !checkedOut && isOvertimeActive && (
+            <div className="overview-overtime-notice active">
+              <div className="overview-overtime-icon"><Timer size={20} /></div>
+              <div className="overview-overtime-copy">
+                <strong>Đang trong thời gian tăng ca</strong>
+                <span>Bắt đầu lúc: {formatTime(todayRecord?.overtimeStartedAt)}</span>
+              </div>
+            </div>
+          )}
+
+          {checkedIn && !checkedOut && isAfterScheduledEnd && !isGracePeriod && !isOvertimeActive && (
+            <div className="overview-overtime-notice waiting">
+              <div className="overview-overtime-icon"><Hourglass size={20} /></div>
+              <div className="overview-overtime-copy">
+                <strong>Đã hết thời gian chờ tăng ca</strong>
+                <span>Hệ thống sẽ tự động kết thúc chấm công. Vui lòng làm mới sau ít phút.</span>
+              </div>
+            </div>
+          )}
+
+          {checkedOut && (
+            <div className={`overview-overtime-notice ${overtimeStatus === "completed" ? "completed" : "closed"}`}>
+              <div className="overview-overtime-icon"><CheckCircle2 size={20} /></div>
+              <div className="overview-overtime-copy">
+                <strong>
+                  {overtimeStatus === "auto_closed"
+                    ? "Đã tự động kết thúc chấm công"
+                    : overtimeStatus === "completed"
+                    ? "Đã kết thúc tăng ca"
+                    : "Đã hoàn thành chấm công hôm nay"}
+                </strong>
+                {overtimeLabel && <span>{overtimeLabel}</span>}
+              </div>
+            </div>
+          )}
 
           <p className="attendance-note">
             {checkedOut
               ? "Bạn đã hoàn thành chấm công hôm nay."
+              : isOvertimeActive
+              ? "Kết thúc tăng ca khi bạn hoàn thành công việc."
+              : isGracePeriod
+              ? "Nhấn Bắt đầu tăng ca nếu bạn tiếp tục làm việc."
+              : isAfterScheduledEnd
+              ? "Đang chờ hệ thống tự động kết thúc chấm công."
               : checkedIn
               ? "Bạn đã chấm công vào. Hãy chấm công ra khi kết thúc ngày làm việc."
               : "Bạn chưa chấm công vào hôm nay."}
