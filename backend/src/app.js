@@ -32,24 +32,27 @@ const __dirname = path.dirname(__filename);
 // CORS CONFIGURATION
 // ======================================
 
+
+// ======================================
+// CORS CONFIGURATION
+// ======================================
 const normalizeOrigin = (origin) =>
-  origin.trim().replace(/\/+$/, "");
+  String(origin || "").trim().replace(/\/+$/, "");
 
 const allowedOrigins = [
   "http://localhost:5173",
-  ...(process.env.CLIENT_URL || "")
-    .split(",")
-    .filter(Boolean),
-  ...(process.env.FRONTEND_URL || "")
-    .split(",")
-    .filter(Boolean),
+  "http://localhost:5174",
+  "http://127.0.0.1:5173",
+  "http://127.0.0.1:5174",
+  ...(process.env.CLIENT_URL || "").split(","),
+  ...(process.env.FRONTEND_URL || "").split(","),
 ]
   .map(normalizeOrigin)
+  .filter(Boolean)
   .filter((value, index, array) => array.indexOf(value) === index);
 
 const corsOptions = {
   origin: (origin, callback) => {
-    // Cho phép request không có Origin (server-to-server, health check)
     if (!origin) {
       return callback(null, true);
     }
@@ -61,11 +64,11 @@ const corsOptions = {
     }
 
     console.error("CORS blocked origin:", normalizedOrigin);
-    return callback(new Error("Origin không được phép truy cập API."));
+    return callback(
+      new Error(`Origin không được phép truy cập API: ${normalizedOrigin}`)
+    );
   },
-
   credentials: true,
-
   methods: [
     "GET",
     "POST",
@@ -74,14 +77,13 @@ const corsOptions = {
     "DELETE",
     "OPTIONS",
   ],
-
   allowedHeaders: [
     "Content-Type",
     "Authorization",
   ],
-
   optionsSuccessStatus: 204,
 };
+
 
 // ======================================
 // SECURITY & MIDDLEWARE
