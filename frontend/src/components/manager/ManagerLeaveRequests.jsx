@@ -85,6 +85,9 @@ export default function ManagerLeaveRequests({
 }) {
   const [keyword, setKeyword] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const currentDate = new Date();
+  const [monthFilter, setMonthFilter] = useState(String(currentDate.getMonth() + 1));
+  const [yearFilter, setYearFilter] = useState(String(currentDate.getFullYear()));
   // PHÂN TRANG
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 10;
@@ -122,6 +125,24 @@ export default function ManagerLeaveRequests({
   // TÌM KIẾM VÀ LỌC
   // ========================================
 
+  const getRequestYearMonth = (value) => {
+    if (!value) return { year: "", month: "" };
+
+    // Dùng phần ngày ISO để tránh lệch tháng do múi giờ trình duyệt.
+    const datePart = String(value).slice(0, 10);
+    const [year, month] = datePart.split("-");
+    return { year: year || "", month: month ? String(Number(month)) : "" };
+  };
+
+  const yearOptions = useMemo(() => {
+    const years = new Set([String(currentDate.getFullYear())]);
+    requests.forEach((item) => {
+      const { year } = getRequestYearMonth(item.from);
+      if (year) years.add(year);
+    });
+    return [...years].sort((a, b) => Number(b) - Number(a));
+  }, [requests]);
+
   const filteredRequests = useMemo(() => {
     const searchValue = keyword.trim().toLowerCase();
 
@@ -145,9 +166,37 @@ export default function ManagerLeaveRequests({
         statusFilter === "all" ||
         item.status === statusFilter;
 
-      return matchesKeyword && matchesStatus;
+      const { year, month } = getRequestYearMonth(item.from);
+      const matchesYear = !yearFilter || year === yearFilter;
+      const matchesMonth = !monthFilter || month === monthFilter;
+
+      return matchesKeyword && matchesStatus && matchesYear && matchesMonth;
     });
-  }, [requests, keyword, statusFilter]);
+  }, [requests, keyword, statusFilter, monthFilter, yearFilter]);
+
+  // Số lần nghỉ được tính theo số đơn ĐÃ DUYỆT, căn cứ tháng/năm bắt đầu nghỉ (from).
+  const approvedRequestsInPeriod = useMemo(
+    () => filteredRequests.filter((item) => item.status === "approved"),
+    [filteredRequests]
+  );
+
+  const approvedByEmployee = useMemo(() => {
+    const grouped = new Map();
+
+    approvedRequestsInPeriod.forEach((item) => {
+      const key = item.employeeCode || item.employeeId || item.employeeName || "unknown";
+      const current = grouped.get(key) || {
+        key,
+        name: item.employeeName || "Nhân viên",
+        code: item.employeeCode || "Chưa có mã",
+        count: 0,
+      };
+      current.count += 1;
+      grouped.set(key, current);
+    });
+
+    return [...grouped.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "vi"));
+  }, [approvedRequestsInPeriod]);
   // ========================================
   // PHÂN TRANG
   // ========================================
@@ -418,6 +467,38 @@ const confirmApprove = async () => {
 
         <select
           className="manager-leave-select"
+          value={monthFilter}
+          onChange={(event) => {
+            setMonthFilter(event.target.value);
+            setCurrentPage(1);
+          }}
+          aria-label="Lọc theo tháng"
+        >
+          <option value="">Tất cả tháng</option>
+          {Array.from({ length: 12 }, (_, index) => index + 1).map((month) => (
+            <option key={month} value={String(month)}>
+              Tháng {month}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="manager-leave-select"
+          value={yearFilter}
+          onChange={(event) => {
+            setYearFilter(event.target.value);
+            setCurrentPage(1);
+          }}
+          aria-label="Lọc theo năm"
+        >
+          <option value="">Tất cả năm</option>
+          {yearOptions.map((year) => (
+            <option key={year} value={year}>{year}</option>
+          ))}
+        </select>
+
+        <select
+          className="manager-leave-select"
           value={statusFilter}
           onChange={(event) => {
             setStatusFilter(event.target.value);
@@ -431,6 +512,38 @@ const confirmApprove = async () => {
         </select>
 
       </div>
+
+      <div className="leave-approved-summary">
+        <div className="leave-approved-summary-icon"><CheckCircle2 size={20} /></div>
+        <div className="leave-approved-summary-content">
+          <span>Số lần nghỉ đã duyệt trong kỳ</span>
+          <strong>{approvedRequestsInPeriod.length} <small>đơn</small></strong>
+          <p>
+            {monthFilter ? `Tháng ${monthFilter}` : "Tất cả các tháng"} / {yearFilter || "Tất cả các năm"}
+            · Mỗi đơn đã duyệt được tính là 1 lần nghỉ, theo ngày bắt đầu nghỉ.
+          </p>
+        </div>
+      </div>
+
+      {approvedByEmployee.length > 0 && (
+        <div className="leave-approved-by-employee">
+          <div className="leave-approved-by-employee-heading">
+            <strong>Thống kê số lần nghỉ theo nhân viên</strong>
+            <span>{approvedByEmployee.length} nhân viên có đơn đã duyệt</span>
+          </div>
+          <div className="leave-approved-employee-list">
+            {approvedByEmployee.map((employee) => (
+              <div className="leave-approved-employee-item" key={employee.key}>
+                <div>
+                  <strong>{employee.name}</strong>
+                  <small>{employee.code}</small>
+                </div>
+                <span>{employee.count} lần</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* THÔNG BÁO LỖI */}
 

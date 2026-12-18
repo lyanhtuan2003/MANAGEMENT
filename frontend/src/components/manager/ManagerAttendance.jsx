@@ -156,6 +156,10 @@ export default function ManagerAttendance() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
 
+  // PHÂN TRANG LỊCH SỬ CHẤM CÔNG
+  const [historyCurrentPage, setHistoryCurrentPage] = useState(1);
+  const historyPageSize = 10;
+
   const [scheduleForm, setScheduleForm] = useState(
     DEFAULT_WEEKLY_SCHEDULE
   );
@@ -278,6 +282,8 @@ export default function ManagerAttendance() {
           return recordEmployeeId === String(employeeId);
         })
       );
+
+      setHistoryCurrentPage(1);
     } catch (err) {
       setHistoryError(err.message || "Không thể tải lịch sử chấm công.");
     } finally {
@@ -295,6 +301,7 @@ export default function ManagerAttendance() {
     setHistoryToDate(to);
     setHistoryRecords([]);
     setHistoryError("");
+    setHistoryCurrentPage(1)
     setSelectedHistoryEmployee(employee);
 
     loadEmployeeHistory(from, to, employee.id);
@@ -336,6 +343,50 @@ export default function ManagerAttendance() {
     }),
     [historyRecords]
   );
+
+  // PHÂN TRANG LỊCH SỬ CHẤM CÔNG
+  const totalHistoryRecords = historyRecords.length;
+
+  const totalHistoryPages = Math.ceil(
+    totalHistoryRecords / historyPageSize
+  );
+
+  const safeHistoryPage = Math.min(
+    historyCurrentPage,
+    Math.max(totalHistoryPages, 1)
+  );
+
+  const historyStartIndex =
+    (safeHistoryPage - 1) * historyPageSize;
+
+  const displayedHistoryRecords = useMemo(
+    () =>
+      historyRecords.slice(
+        historyStartIndex,
+        historyStartIndex + historyPageSize
+      ),
+    [historyRecords, historyStartIndex]
+  );
+
+  const historyDisplayedFrom =
+    totalHistoryRecords === 0 ? 0 : historyStartIndex + 1;
+
+  const historyDisplayedTo = Math.min(
+    historyStartIndex + historyPageSize,
+    totalHistoryRecords
+  );
+
+  const goToHistoryPage = (page) => {
+    if (page < 1 || page > totalHistoryPages) return;
+
+    setHistoryCurrentPage(page);
+  };
+
+  useEffect(() => {
+    if (historyCurrentPage !== safeHistoryPage) {
+      setHistoryCurrentPage(safeHistoryPage);
+    }
+  }, [historyCurrentPage, safeHistoryPage]);
 
   // MAP BẢN GHI CHẤM CÔNG THEO NHÂN VIÊN
   const recordMap = useMemo(() => {
@@ -730,7 +781,7 @@ export default function ManagerAttendance() {
 
                         <td>
                           {record?.overtimeStatus === "completed" &&
-                          Number(record?.overtimeMinutes || 0) > 0 ? (
+                            Number(record?.overtimeMinutes || 0) > 0 ? (
                             <span className="history-minute overtime">
                               {formatDuration(record.overtimeMinutes)}
                             </span>
@@ -1106,7 +1157,7 @@ export default function ManagerAttendance() {
                       </td>
                     </tr>
                   ) : (
-                    historyRecords.map((record) => (
+                    displayedHistoryRecords.map((record) => (
                       <tr key={record._id}>
                         <td>{formatDate(record.date)}</td>
                         <td>{record.checkIn || "—"}</td>
@@ -1134,7 +1185,7 @@ export default function ManagerAttendance() {
 
                         <td>
                           {record.overtimeStatus === "completed" &&
-                          Number(record.overtimeMinutes || 0) > 0 ? (
+                            Number(record.overtimeMinutes || 0) > 0 ? (
                             <span className="history-minute overtime">
                               {formatDuration(record.overtimeMinutes)}
                             </span>
@@ -1165,6 +1216,57 @@ export default function ManagerAttendance() {
                 </tbody>
               </table>
             </div>
+            
+            {/* PHÂN TRANG LỊCH SỬ */}
+            {totalHistoryRecords > 0 && (
+              <div className="payroll-pagination">
+                <div className="payroll-pagination-info">
+                  Đang xem{" "}
+                  <strong>
+                    {historyDisplayedFrom}–{historyDisplayedTo}
+                  </strong>{" "}
+                  trên tổng{" "}
+                  <strong>{totalHistoryRecords}</strong> bản ghi
+                </div>
+
+                <div className="payroll-pagination-controls">
+                  <button
+                    type="button"
+                    className="payroll-page-btn"
+                    disabled={safeHistoryPage === 1}
+                    onClick={() => goToHistoryPage(safeHistoryPage - 1)}
+                  >
+                    Trang trước
+                  </button>
+
+                  <div className="payroll-page-numbers">
+                    {Array.from(
+                      { length: totalHistoryPages },
+                      (_, index) => index + 1
+                    ).map((page) => (
+                      <button
+                        key={page}
+                        type="button"
+                        className={`payroll-page-number ${safeHistoryPage === page ? "active" : ""
+                          }`}
+                        onClick={() => goToHistoryPage(page)}
+                      >
+                        {page}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="payroll-page-btn"
+                    disabled={safeHistoryPage === totalHistoryPages}
+                    onClick={() => goToHistoryPage(safeHistoryPage + 1)}
+                  >
+                    Trang sau
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="attendance-history-footer">
               <span>
