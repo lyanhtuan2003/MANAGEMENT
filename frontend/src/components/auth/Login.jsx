@@ -276,7 +276,7 @@ export default function Login({ onLogin }) {
 
           <span className="intro-label">
             <Sparkles size={15} />
-            INTERNAL MANAGEMENT SYSTEM
+            T-MIND MANAGEMENT SYSTEM
           </span>
 
           <h1>

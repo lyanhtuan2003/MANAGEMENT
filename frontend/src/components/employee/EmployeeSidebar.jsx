@@ -325,7 +325,7 @@ export default function EmployeeSidebar({
           </div>
 
           <div>
-            <h2>Internal</h2>
+            <h2>T-MIND</h2>
             <span>Management System</span>
           </div>
 

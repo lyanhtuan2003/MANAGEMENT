@@ -297,7 +297,7 @@ export default function ManagerSidebar({
           </div>
 
           <div className="brand-info">
-            <h2>Internal</h2>
+            <h2>T-MIND</h2>
             <span>Management System</span>
           </div>
 
